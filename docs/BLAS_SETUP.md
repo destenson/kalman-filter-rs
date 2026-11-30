@@ -1,6 +1,6 @@
 # Matrix Backends
 
-This page describes the matrix backends as they exist in the code today. It does not describe planned work; see `docs/RELEASE_1.1.md` for that.
+This page describes the matrix backends as they exist in the code today, followed by the BLAS providers that are planned but unfinished. The backend design for 1.1 is in `docs/RELEASE_1.1.md`.
 
 ## What exists
 
