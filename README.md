@@ -10,10 +10,10 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 
 - **7 Filter Variants**: From basic linear to advanced non-linear and distributed filters
 - **Generic Scalar Types**: Support for both `f32` and `f64` precision
-- **Builder Pattern**: Ergonomic filter construction with compile-time validation
-- **Numerical Stability**: Joseph form covariance updates and symmetry enforcement
+- **Builder Pattern**: Ergonomic filter construction with dimension checks when `build()` is called
+- **Numerical Stability**: Covariance symmetrization after each update, plus stability checks that log warnings
 - **Logging Support**: Built-in diagnostics via the `log` crate
-- **Optional Features**: Static matrices via `nalgebra`, parallel processing, and more
+- **Optional Features**: Static matrices via `nalgebra`, Prometheus metrics, and more
 
 ## Filter Variants
 
@@ -136,73 +136,92 @@ Enable features in your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kalman_filters = { version = "1.0", features = ["nalgebra", "parallel"] }
+kalman_filters = { version = "1.0", features = ["nalgebra"] }
 ```
 
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
-| `nalgebra` | Static matrix support with compile-time dimensions |
-| `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
-| `serde` | Serialization support |
-| `legacy` | Backward compatibility with `kalman-filter` v0.1.x |
-| `adskalman` | Comparison with reference implementation |
-| `opencv` | OpenCV integration for computer vision |
+| `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
+| `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
+| `legacy` | Legacy `KalmanFilter` API compatibility layer (see the `legacy` example) |
+| `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
+
+The following features are declared for planned work but **do not change any behavior yet** in 1.0.x:
+
+| Feature | Planned |
+|---------|---------|
+| `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
+| `serde` | Serialization of filter state |
+| `opencv` | OpenCV integration for computer vision |
+| `alloc` | Allocation-only (no `std`) builds |
 
 ## Advanced Usage
 
 ### Information Filter for Sensor Networks
 
 ```rust
-use kalman_filters::information::{InformationFilter, DistributedFilter};
+use kalman_filters::information::DistributedInformationFilter;
 
-// Create distributed filter for sensor network
-let mut network = DistributedFilter::new(4, 2);  // 4 states, 2 measurements
+// Distributed information filter over a 2-state system
+let mut network = DistributedInformationFilter::<f64>::new(2);
 
-// Add sensor nodes
-network.add_node(0, information_filter_1);
-network.add_node(1, information_filter_2);
+// Add sensor nodes with an initial information matrix Y and vector y
+network.add_node(0, vec![1.0, 0.0, 0.0, 1.0], vec![0.0, 0.0]).unwrap();
+network.add_node(1, vec![1.0, 0.0, 0.0, 1.0], vec![0.0, 0.0]).unwrap();
 
-// Connect nodes
-network.add_edge(0, 1, 0.5);  // nodes 0 and 1 communicate
+// Connect nodes 0 and 1 with a communication delay of 1 step
+network.connect_nodes(0, 1, 1).unwrap();
 
-// Run consensus algorithm
-network.consensus_update(10, 1e-6).unwrap();
+// Node 0 observes the first state component
+network
+    .local_update(0, &[1.0], &[1.0, 0.0], &[0.1])
+    .unwrap();
+
+// Exchange information between nodes
+network.process_messages().unwrap();
+
+let consensus = network.get_consensus_state().unwrap();
+println!("Consensus state: {:?}", consensus);
 ```
+
+See `examples/if_sensor_network.rs` for a full sensor network simulation.
 
 ### Particle Filter for Non-Gaussian Systems
 
 ```rust
-use kalman_filters::{ParticleFilter, ResamplingStrategy};
+use kalman_filters::{ParticleFilterBuilder, ResamplingStrategy};
 
-let mut pf = ParticleFilter::new(
-    state_dim: 2,
-    measurement_dim: 1,
-    num_particles: 1000,
-    process_noise: vec![0.1, 0.1],
-    measurement_noise: vec![0.01],
-    resampling_strategy: ResamplingStrategy::Systematic,
-).unwrap();
+let mut pf = ParticleFilterBuilder::<f64>::new(2, 1000) // 2 states, 1000 particles
+    .initial_mean(vec![0.0, 1.0])
+    .initial_std(vec![0.5, 0.5])
+    .process_noise_std(vec![0.1, 0.1])
+    .measurement_noise_std(vec![0.1])
+    .dt(0.1)
+    .resampling_strategy(ResamplingStrategy::Systematic)
+    .build()
+    .unwrap();
 
-// Predict with custom dynamics
-pf.predict_with(|state, _control| {
-    // Your non-linear dynamics here
-    vec![state[0] + 0.1, state[1] * 0.9]
-});
+// Predict with custom dynamics: f(state, dt) -> new state
+pf.predict(|state, dt| vec![state[0] + state[1] * dt, state[1]]);
 
-// Update with measurement
-pf.update(&[1.0], |state| {
-    // Your measurement model here
-    vec![state[0]]
-}).unwrap();
+// Update with a measurement and a likelihood function: f(state, measurement) -> likelihood
+pf.update(&[0.1], |state, measurement| {
+    let err = measurement[0] - state[0];
+    (-0.5 * err * err / 0.01).exp()
+})
+.unwrap();
+
+let estimate = pf.mean();
+println!("Estimate: {:?}", estimate);
 ```
 
 ## Logging and Diagnostics
 
-The library uses the `log` crate for diagnostics. Enable logging to see filter operations:
+The library uses the `log` crate for diagnostics. Enable logging with any `log` backend, for example `env_logger` (add it to your own dependencies):
 
-```rust
+```rust,ignore
 use log::info;
 env_logger::init();
 
@@ -219,9 +238,10 @@ RUST_LOG=debug cargo run
 
 The library is optimized for:
 - **Cache efficiency**: Row-major matrix storage
-- **Numerical stability**: Joseph form updates, condition checking
+- **Numerical stability**: Covariance symmetrization, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
-- **Optional parallelism**: Multi-threading for ensemble/particle filters
+
+The linear filters use the standard `P = (I - KH)P` covariance update, not the Joseph form. No parallelism is implemented yet (see the `parallel` feature above).
 
 ## Examples
 

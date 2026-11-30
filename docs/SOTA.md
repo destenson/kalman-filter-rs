@@ -55,10 +55,10 @@ This document provides a comprehensive analysis of Kalman filter implementations
 | Feature | Ours | MATLAB | C++ | Python | Julia | Best-in-Class |
 |---------|------|--------|-----|--------|-------|---------------|
 | **Numerical Stability** |
-| Joseph Form | ✅ | ✅ | ✅ | ⚠️ | ✅ | C++ |
+| Joseph Form | ❌ | ✅ | ✅ | ⚠️ | ✅ | C++ |
 | Symmetry Enforcement | ✅ | ✅ | ✅ | ✅ | ✅ | All |
 | Condition Monitoring | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | MATLAB |
-| Adaptive Regularization | ✅ | ✅ | ⚠️ | ❌ | ⚠️ | Ours/MATLAB |
+| Adaptive Regularization | ⚠️ | ✅ | ⚠️ | ❌ | ⚠️ | MATLAB |
 | **Performance** |
 | SIMD Support | ⚠️ | ✅ | ✅ | ❌ | ✅ | C++ |
 | GPU Acceleration | ❌ | ✅ | ✅ | ⚠️ | ✅ | MATLAB |
@@ -138,10 +138,10 @@ Current library includes benchmark infrastructure in `benches/kalman_benchmarks.
 ### Our Rust Implementation Innovations
 - **Comprehensive Variant Coverage**: 7 filter types in one library
 - **Production Observability**: Built-in logging and Prometheus metrics
-- **Type-safe Builder Pattern**: Compile-time validation
+- **Builder Pattern**: Dimension validation at build time
 - **Generic Scalar Support**: Works with f32/f64
 - **Zero-cost Abstractions**: No runtime overhead
-- **Validation Suite**: Cross-validated against FilterPy/PyKalman
+- **Validation Suite**: Analytical and textbook test cases (FilterPy/PyKalman cross-validation planned)
 
 ## Critical Feature Gaps
 

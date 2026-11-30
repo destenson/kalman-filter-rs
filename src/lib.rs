@@ -1,18 +1,22 @@
 //! # Kalman Filter Implementation
 //!
-//! This crate provides a Kalman filter implementation for state estimation
-//! in linear dynamic systems. The Kalman filter is an optimal recursive
-//! estimator that combines predictions from a system model with measurements
-//! to estimate the true state of a system.
+//! This crate provides Kalman filter variants for state estimation in linear
+//! and non-linear dynamic systems. A Kalman filter is a recursive estimator
+//! that combines predictions from a system model with measurements to
+//! estimate the true state of a system.
 //!
 //! ## Features
 //!
-//! - Linear Kalman filter with predict and update steps
+//! - Linear Kalman filter ([`KalmanFilter`](filter::KalmanFilter)) with predict and update steps
+//! - Information filter ([`InformationFilter`]), including distributed and sparse forms
+//! - Extended Kalman filter ([`ExtendedKalmanFilter`])
+//! - Unscented Kalman filter ([`UnscentedKalmanFilter`])
+//! - Cubature Kalman filter ([`CubatureKalmanFilter`])
+//! - Ensemble Kalman filter ([`EnsembleKalmanFilter`])
+//! - Particle filter ([`ParticleFilter`])
 //! - Dynamic dimension support without external dependencies
 //! - Support for both f32 and f64 precision
 //! - Builder pattern for easy initialization
-//! - Extended Kalman Filter (EKF) support (future)
-//! - Unscented Kalman Filter (UKF) support (future)
 //!
 //! ## Example
 //!

@@ -880,8 +880,8 @@ mod tests {
     }
 
     #[test]
-    fn test_joseph_form() {
-        // Test Joseph form covariance update for numerical stability
+    fn test_covariance_update_positive_and_decreasing() {
+        // Test that the covariance update keeps P positive and reduces it
         let mut kf = KalmanFilter::<f64>::new(1, 1);
         kf.x = vec![0.0];
         kf.P = vec![1.0];
