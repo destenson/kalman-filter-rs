@@ -32,6 +32,7 @@
 //! is a crate-private name used by implementation helpers only.
 
 use crate::error::{KalmanError, KalmanResult};
+use crate::prelude::*;
 
 /// The active engine's additional scalar requirement, for private helpers only.
 ///

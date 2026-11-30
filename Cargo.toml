@@ -36,7 +36,7 @@ alloc = ["rand_distr/alloc"]
 libm = ["num-traits/libm", "nalgebra?/libm"]
 
 # Matrix operation backends (choose one; naive-matrix is the default)
-nalgebra = ["dep:nalgebra"]
+nalgebra = ["dep:nalgebra", "nalgebra/alloc"]
 naive-matrix = []
 blas-backend = ["dep:ndarray", "std"]
 # Base ndarray-linalg without specific BLAS backend

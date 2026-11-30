@@ -29,6 +29,7 @@
 use core::cmp::Ordering::Greater;
 
 use crate::error::{KalmanError, KalmanResult};
+use crate::prelude::*;
 use crate::matrix::{all_finite, rel_tol};
 use crate::nalgebra::{Cholesky, DMatrix, DVector, RealField};
 use crate::types::KalmanScalar;
