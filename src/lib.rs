@@ -7,7 +7,7 @@
 //!
 //! ## Features
 //!
-//! - Linear Kalman filter ([`KalmanFilter`](filter::KalmanFilter)) with predict and update steps
+//! - Linear Kalman filter ([`filter::KalmanFilter`]) with predict and update steps
 //! - Information filter ([`InformationFilter`]), including distributed and sparse forms
 //! - Extended Kalman filter ([`ExtendedKalmanFilter`])
 //! - Unscented Kalman filter ([`UnscentedKalmanFilter`])
