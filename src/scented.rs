@@ -21,11 +21,12 @@
 //! All cubature points have equal weight: wᵢ = 1/(2n)
 #![allow(unused)]
 
-use crate::matrix::invert_matrix;
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
     log_filter_dimensions, state_norm,
 };
+use crate::matrix::invert_matrix;
+use crate::prelude::*;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};

@@ -5,7 +5,8 @@
 //! dense row-major slices and hand them to [`LinearKalmanFilter::try_new`], so
 //! every path has exactly the same checks and errors.
 
-use std::borrow::Cow;
+use crate::prelude::*;
+use alloc::borrow::Cow;
 
 use crate::error::{KalmanError, KalmanResult};
 use crate::filter::{FilterScalar, LinearKalmanFilter, check_dims, check_len};

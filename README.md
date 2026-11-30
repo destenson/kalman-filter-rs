@@ -142,6 +142,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra", "parallel"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
+| `libm` | Pure-Rust float math, required when `std` is off |
 | `nalgebra` | Static matrix support with compile-time dimensions |
 | `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
 | `serde` | Serialization support |
@@ -149,6 +150,23 @@ kalman_filters = { version = "1.0", features = ["nalgebra", "parallel"] }
 | `adskalman` | Comparison with reference implementation |
 | `opencv` | OpenCV integration for computer vision |
 | `tracing-subscriber` | Enhanced logging for examples |
+
+### `no_std`
+
+The crate builds without the standard library on `core` + `alloc`, so it
+needs a global allocator. Turn off default features and enable `libm`:
+
+```toml
+[dependencies]
+kalman_filters = { version = "1.1", default-features = false, features = ["libm"] }
+```
+
+Without `std` you get the linear, extended, unscented, cubature, information
+and extended information filters. These parts need `std`: the particle and
+ensemble filters (they draw from rand's thread RNG), the distributed,
+consensus and sparse information filters (their APIs use `HashMap`), and the
+`parallel`, `opencv`, BLAS, `prometheus-metrics` and `tracing-subscriber`
+features.
 
 ## Advanced Usage
 

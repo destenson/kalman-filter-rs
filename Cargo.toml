@@ -18,8 +18,22 @@ readme = "README.md"
 [features]
 default = ["std", "naive-matrix"]
 dev = ["serde", "parallel", "tracing-subscriber", "prometheus-metrics", "nalgebra"]
-std = ["rand_distr/std"]
+# `std` is on by default. Without it the crate builds on `core` + `alloc`
+# (a global allocator is required) and needs the `libm` feature for float
+# math: `cargo build --no-default-features --features libm`.
+# The particle and ensemble filters, the distributed, consensus and sparse
+# information filters and the BLAS, OpenCV and metrics features need `std`.
+std = [
+    "alloc",
+    "num-traits/std",
+    "approx/std",
+    "rand/default",
+    "rand_distr/std",
+    "nalgebra?/std",
+]
 alloc = ["rand_distr/alloc"]
+# Pure-Rust float math for builds without `std`.
+libm = ["num-traits/libm", "nalgebra?/libm"]
 
 # Matrix operation backends (choose one; naive-matrix is the default)
 nalgebra = ["dep:nalgebra"]
@@ -46,11 +60,11 @@ openblas-system = ["dep:ndarray-linalg", "ndarray-linalg?/openblas-system"]
 # netlib-static = ["dep:ndarray-linalg", "ndarray-linalg?/netlib-static"]
 
 # Other features
-opencv = ["dep:opencv"]
-parallel = ["rayon"]
+opencv = ["dep:opencv", "std"]
+parallel = ["rayon", "std"]
 serde = ["dep:serde", "serde/derive"]
-tracing-subscriber = ["dep:tracing-subscriber"]
-prometheus-metrics = ["dep:prometheus-client"]
+tracing-subscriber = ["dep:tracing-subscriber", "std"]
+prometheus-metrics = ["dep:prometheus-client", "std"]
 
 [target.'cfg(target_os = "macos")'.features]
 # macOS-only BLAS backend
@@ -58,17 +72,17 @@ accelerate = ["blas-src/accelerate"]
 
 
 [dependencies]
-approx = "0.5"
-num-traits = "0.2"
-rand = "0.9.2"
+approx = { version = "0.5", default-features = false }
+num-traits = { version = "0.2", default-features = false }
+rand = { version = "0.9.2", default-features = false }
 rand_distr = { version = "0.5.1", default-features = false }
-nalgebra = { version = "0.34.1", optional = true }
+nalgebra = { version = "0.34.1", optional = true, default-features = false, features = ["macros"] }
 ndarray = { version = "0.17.1", optional = true }
 ndarray-linalg = { version = "0.18.0", optional = true, default-features = false }
 opencv = { version = "0.97", optional = true }
 rayon = { version = "1.7", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
-log = "0.4.28"
+log = { version = "0.4.28", default-features = false }
 tracing-subscriber = { version = "0.3", features = ["env-filter",], optional = true }
 prometheus-client = { version = "0.24.0", optional = true }
 

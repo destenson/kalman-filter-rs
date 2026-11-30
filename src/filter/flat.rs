@@ -16,6 +16,7 @@
 //!   (S is never inverted); the covariance uses the Joseph form
 //!   `P ← (I − K H) P (I − K H)ᵀ + K R Kᵀ`, a sum of PSD terms.
 
+use crate::prelude::*;
 use crate::error::{KalmanError, KalmanResult};
 use crate::matrix::{
     CholeskyError, add_inplace, add_transpose_matmul_upper, all_finite, axpy, cholesky_in_place,

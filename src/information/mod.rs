@@ -21,6 +21,7 @@
 //! - State recovery requires matrix inversion
 //! - Initialization requires non-zero prior information
 
+use crate::prelude::*;
 /*
   ✅ Completed Implementation:
 
@@ -81,18 +82,24 @@
   distributed sensor networks, fully addressing the PRP requirements.
 */
 
+#[cfg(feature = "std")]
 pub mod consensus;
 pub mod conversion;
+#[cfg(feature = "std")]
 pub mod distributed;
 pub mod extended;
 pub mod filter;
+#[cfg(feature = "std")]
 pub mod sparse;
 
+#[cfg(feature = "std")]
 pub use consensus::{AverageConsensus, ConsensusAlgorithm, WeightedConsensus};
 pub use conversion::{information_to_kalman, kalman_to_information};
+#[cfg(feature = "std")]
 pub use distributed::{DistributedInformationFilter, NodeState};
 pub use extended::ExtendedInformationFilter;
 pub use filter::{InformationFilter, InformationState};
+#[cfg(feature = "std")]
 pub use sparse::SparseInformationFilter;
 
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};

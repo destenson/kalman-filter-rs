@@ -4,8 +4,10 @@
 //! matrix formatting, and diagnostic information. All logging is done through
 //! the `log` crate facade, allowing users to control logging output.
 
+use crate::prelude::*;
 use crate::types::KalmanScalar;
 use core::fmt;
+use num_traits::Float;
 
 /// Format a matrix for logging with lazy evaluation
 ///
