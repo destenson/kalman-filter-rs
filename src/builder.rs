@@ -8,7 +8,7 @@
 use std::borrow::Cow;
 
 use crate::error::{KalmanError, KalmanResult};
-use crate::filter::{LinearKalmanFilter, check_dims, check_len};
+use crate::filter::{FilterOptions, LinearKalmanFilter, check_dims, check_len};
 use crate::types::KalmanScalar;
 
 /// A k×k covariance argument (k = n for P0 and Q, k = m for R).
@@ -66,6 +66,7 @@ pub struct LinearKalmanFilterBuilder<'a, T> {
     p0: Option<Covariance<'a, T>>,
     q: Option<Covariance<'a, T>>,
     r: Option<Covariance<'a, T>>,
+    options: FilterOptions,
 }
 
 impl<'a, T: KalmanScalar> LinearKalmanFilterBuilder<'a, T> {
@@ -89,7 +90,13 @@ impl<'a, T: KalmanScalar> LinearKalmanFilterBuilder<'a, T> {
         Self { r: Some(r), ..self }
     }
 
-    /// Expands the inputs and calls [`LinearKalmanFilter::try_new`].
+    /// Numerical safeguards. Default: [`FilterOptions::default`] (Joseph form,
+    /// PSD check every step).
+    pub fn options(self, options: FilterOptions) -> Self {
+        Self { options, ..self }
+    }
+
+    /// Expands the inputs and calls [`LinearKalmanFilter::try_new_with`].
     ///
     /// Errors: `BuilderIncomplete` (p0, q or r not set), plus exactly those of
     /// `try_new`. A wrong `Diagonal` length is a `DimensionMismatch`.
@@ -109,7 +116,7 @@ impl<'a, T: KalmanScalar> LinearKalmanFilterBuilder<'a, T> {
             None => Cow::Owned(zeros(n, 1)?),
         };
         let (p0, q, r) = (p0.to_dense(n)?, q.to_dense(n)?, r.to_dense(m)?);
-        LinearKalmanFilter::try_new(n, m, &x0, &p0, self.f, &q, self.h, &r)
+        LinearKalmanFilter::try_new_with(n, m, &x0, &p0, self.f, &q, self.h, &r, self.options)
     }
 }
 
@@ -133,7 +140,7 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
         f: &'a [T],
         h: &'a [T],
     ) -> LinearKalmanFilterBuilder<'a, T> {
-        LinearKalmanFilterBuilder { n: state_dim, m: measurement_dim, f, h, x0: None, p0: None, q: None, r: None }
+        LinearKalmanFilterBuilder { n: state_dim, m: measurement_dim, f, h, x0: None, p0: None, q: None, r: None, options: FilterOptions::default() }
     }
 
     /// Constant-velocity model with `axes` independent axes, state

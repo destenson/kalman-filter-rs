@@ -7,7 +7,8 @@
 //!
 //! ## Features
 //!
-//! - Linear Kalman filter (`kalman_filters::linear`): Joseph-form update,
+//! - Linear Kalman filter (`kalman_filters::linear`): Joseph-form update
+//!   (or the cheaper simple form via `FilterOptions`),
 //!   Cholesky solve with S, no heap allocation per step
 //! - Dynamic dimension support without external dependencies
 //! - Support for both f32 and f64 precision

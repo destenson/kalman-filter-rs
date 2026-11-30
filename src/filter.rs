@@ -12,8 +12,11 @@
 //!   computed, then mirrored: P is exactly symmetric after every step).
 //! - update: `S = H P Hᵀ + R` is Cholesky-factored with a pivot test relative to
 //!   each diagonal entry of S; `Kᵀ = S⁻¹ (H P)` is obtained by triangular solves
-//!   (S is never inverted); the covariance uses the Joseph form
+//!   (S is never inverted); by default the covariance uses the Joseph form
 //!   `P ← (I − K H) P (I − K H)ᵀ + K R Kᵀ`, a sum of PSD terms.
+//!
+//! [`FilterOptions`], fixed at construction, trades those guarantees for speed:
+//! the cheaper `P ← P − K (H P)` update and/or no per-step PSD check.
 
 use crate::error::{KalmanError, KalmanResult};
 use crate::matrix::{
@@ -25,8 +28,49 @@ use crate::validation::{is_psd, psd_to_working_precision};
 
 /// The public module named by the specification: `kalman_filters::linear`.
 pub mod linear {
-    pub use super::LinearKalmanFilter;
+    pub use super::{CovarianceUpdate, FilterOptions, LinearKalmanFilter};
     pub use crate::builder::{Covariance, LinearKalmanFilterBuilder};
+}
+
+/// How [`LinearKalmanFilter::update`] computes the posterior covariance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CovarianceUpdate {
+    /// `P⁺ = (I − K H) P (I − K H)ᵀ + K R Kᵀ`: a sum of PSD terms, robust on
+    /// ill-conditioned models (SPEC B11). About 2n³ flops.
+    #[default]
+    Joseph,
+    /// `P⁺ = P − K (H P)`, upper triangle then mirrored, so P stays exactly
+    /// symmetric. About n²m flops, but rounding can make P indefinite on
+    /// ill-conditioned models.
+    Simple,
+}
+
+/// Numerical safeguards of a [`LinearKalmanFilter`], fixed at construction.
+///
+/// The default keeps every SPEC guarantee. [`FilterOptions::fast`] turns both
+/// safeguards off; it is up to 2x faster but no longer guarantees that P
+/// stays PSD (SPEC B11, B21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilterOptions {
+    /// Posterior covariance formula. Default: [`CovarianceUpdate::Joseph`].
+    pub covariance_update: CovarianceUpdate,
+    /// Reject a step whose covariance is not PSD to working precision (one
+    /// Cholesky factorisation of P per `predict` and per `update`). When off,
+    /// a step is still rejected if its result is not finite. Default: `true`.
+    pub check_psd: bool,
+}
+
+impl Default for FilterOptions {
+    fn default() -> Self {
+        Self { covariance_update: CovarianceUpdate::Joseph, check_psd: true }
+    }
+}
+
+impl FilterOptions {
+    /// Simple covariance update and no per-step PSD check.
+    pub fn fast() -> Self {
+        Self { covariance_update: CovarianceUpdate::Simple, check_psd: false }
+    }
 }
 
 /// Linear Kalman filter for `x_{k+1} = F x_k + w`, `z_k = H x_k + v`,
@@ -43,6 +87,7 @@ pub struct LinearKalmanFilter<T> {
     q: Box<[T]>, // n×n
     h: Box<[T]>, // m×n
     r: Box<[T]>, // m×m
+    opts: FilterOptions,
     ws: Workspace<T>,
 }
 
@@ -57,7 +102,7 @@ struct Workspace<T> {
     y: Box<[T]>,   // m    innovation z − H x
     s: Box<[T]>,   // m×m  S, then its Cholesky factor (lower triangle)
     kt: Box<[T]>,  // m×n  H P, then Kᵀ = S⁻¹ H P
-    rkt: Box<[T]>, // m×n  R Kᵀ
+    rkt: Box<[T]>, // m×n  R Kᵀ (Joseph) / H P (Simple)
 }
 
 impl<T: KalmanScalar> Workspace<T> {
@@ -111,6 +156,23 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
         h: &[T],
         r: &[T],
     ) -> KalmanResult<Self> {
+        Self::try_new_with(state_dim, measurement_dim, x0, p0, f, q, h, r, FilterOptions::default())
+    }
+
+    /// [`try_new`](Self::try_new) with explicit [`FilterOptions`]. The inputs
+    /// are validated the same way whatever the options.
+    #[allow(clippy::too_many_arguments)]
+    pub fn try_new_with(
+        state_dim: usize,
+        measurement_dim: usize,
+        x0: &[T],
+        p0: &[T],
+        f: &[T],
+        q: &[T],
+        h: &[T],
+        r: &[T],
+        opts: FilterOptions,
+    ) -> KalmanResult<Self> {
         let (n, m) = (state_dim, measurement_dim);
         check_dims(n, m)?;
         let inputs = [(x0, n, 1), (p0, n, n), (f, n, n), (q, n, n), (h, m, n), (r, m, m)];
@@ -137,7 +199,7 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
         mirror_upper(&mut q, n);
         mirror_upper(&mut r, m);
 
-        Ok(Self { n, m, x: x0.into(), p, f: f.into(), q, h: h.into(), r, ws })
+        Ok(Self { n, m, x: x0.into(), p, f: f.into(), q, h: h.into(), r, opts, ws })
     }
 
     pub fn state_dim(&self) -> usize {
@@ -146,6 +208,11 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
 
     pub fn measurement_dim(&self) -> usize {
         self.m
+    }
+
+    /// The options this filter was built with.
+    pub fn options(&self) -> FilterOptions {
+        self.opts
     }
 
     /// State estimate x (length n).
@@ -178,9 +245,9 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
         &self.r
     }
 
-    /// `x ← F x`, `P ← F P Fᵀ + Q`. If the result is non-finite or not PSD to
-    /// working precision, returns `FilterDivergence` and leaves the filter
-    /// unchanged.
+    /// `x ← F x`, `P ← F P Fᵀ + Q`. If the result is non-finite or (with
+    /// [`FilterOptions::check_psd`]) not PSD to working precision, returns
+    /// `FilterDivergence` and leaves the filter unchanged.
     pub fn predict(&mut self) -> KalmanResult<()> {
         let n = self.n;
         let ws = &mut self.ws;
@@ -234,12 +301,27 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
             CholeskyError::Singular => KalmanError::SingularMatrix,
             CholeskyError::NonFinite => diverged("innovation covariance"),
         })?;
+        if self.opts.covariance_update == CovarianceUpdate::Simple {
+            ws.rkt.copy_from_slice(&ws.kt); // keep H P
+        }
         cholesky_solve_rows(&ws.s, &mut ws.kt, m, n);
 
         // x⁺ = x + K y  (sum over rows of Kᵀ)
         ws.x.copy_from_slice(&self.x);
         for (&yj, kt_row) in ws.y.iter().zip(ws.kt.chunks_exact(n)) {
             axpy(yj, kt_row, &mut ws.x);
+        }
+
+        if self.opts.covariance_update == CovarianceUpdate::Simple {
+            // P⁺ = P − K (H P) = P − Σ_j (Kᵀ row j)ᵀ (H P row j): upper triangle, then mirror.
+            ws.p.copy_from_slice(&self.p);
+            for (hp_row, kt_row) in ws.rkt.chunks_exact(n).zip(ws.kt.chunks_exact(n)) {
+                for (i, p_row) in ws.p.chunks_exact_mut(n).enumerate() {
+                    axpy(-kt_row[i], &hp_row[i..], &mut p_row[i..]);
+                }
+            }
+            mirror_upper(&mut ws.p, n);
+            return self.commit(|| KalmanError::SingularMatrix);
         }
 
         // A = I − K H  (subtract the outer products of Kᵀ rows and H rows)
@@ -267,7 +349,7 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
     }
 
     /// Make the candidate estimate in the workspace current (pointer swap) if
-    /// it is finite and P is PSD to working precision (SPEC B11/B21; `ws.a` is
+    /// it is finite and (when `check_psd` is on) P is PSD to working precision (SPEC B11/B21; `ws.a` is
     /// free by now and serves as scratch). `on_inconsistent` is a closure so
     /// that no error value is built (or allocated) on success.
     fn commit(&mut self, on_inconsistent: impl FnOnce() -> KalmanError) -> KalmanResult<()> {
@@ -278,7 +360,7 @@ impl<T: KalmanScalar> LinearKalmanFilter<T> {
         if !all_finite(&ws.p) {
             return Err(diverged("candidate covariance"));
         }
-        if !psd_to_working_precision(&ws.p, self.n, &mut ws.a) {
+        if self.opts.check_psd && !psd_to_working_precision(&ws.p, self.n, &mut ws.a) {
             return Err(on_inconsistent());
         }
         core::mem::swap(&mut self.x, &mut ws.x);
@@ -369,5 +451,87 @@ mod tests {
         }
         let e = LinearKalmanFilter::try_new(2, 1, &[0.0; 2], &id, &id, &id, &[1.0, 0.0], &[nan]);
         assert!(matches!(e, Err(KalmanError::NonFiniteInput)), "{e:?}");
+    }
+
+    fn cv_filter_with(opts: FilterOptions) -> LinearKalmanFilter<f64> {
+        LinearKalmanFilter::try_new_with(
+            2,
+            1,
+            &[0.0, 1.0],
+            &[1.0, 0.0, 0.0, 1.0],
+            &[1.0, 0.1, 0.0, 1.0],
+            &[0.01, 0.0, 0.0, 0.01],
+            &[1.0, 0.0],
+            &[0.1],
+            opts,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn default_options_keep_spec_safeguards() {
+        let o = FilterOptions::default();
+        assert_eq!(o.covariance_update, CovarianceUpdate::Joseph);
+        assert!(o.check_psd);
+        assert_eq!(cv_filter().options(), o);
+    }
+
+    #[test]
+    fn try_new_equals_try_new_with_default_bit_for_bit() {
+        let (mut a, mut b) = (cv_filter(), cv_filter_with(FilterOptions::default()));
+        for k in 0..50 {
+            for kf in [&mut a, &mut b] {
+                kf.predict().unwrap();
+                kf.update(&[k as f64 * 0.1]).unwrap();
+            }
+            assert_eq!((a.state(), a.covariance()), (b.state(), b.covariance()));
+        }
+    }
+
+    #[test]
+    fn simple_update_matches_joseph_on_well_conditioned_model() {
+        for opts in [
+            FilterOptions { covariance_update: CovarianceUpdate::Simple, check_psd: true },
+            FilterOptions::fast(),
+        ] {
+            let (mut j, mut s) = (cv_filter(), cv_filter_with(opts));
+            for k in 0..100 {
+                for kf in [&mut j, &mut s] {
+                    kf.predict().unwrap();
+                    kf.update(&[(k as f64 * 0.3).sin()]).unwrap();
+                }
+                for (a, b) in j.state().iter().zip(s.state()) {
+                    assert!((a - b).abs() <= 1e-12 * (1.0 + a.abs()), "{a} vs {b}");
+                }
+                for (a, b) in j.covariance().iter().zip(s.covariance()) {
+                    assert!((a - b).abs() <= 1e-12 * (1.0 + a.abs()), "{a} vs {b}");
+                }
+                let p = s.covariance();
+                assert_eq!(p[1], p[2], "simple update must stay exactly symmetric");
+            }
+        }
+    }
+
+    #[test]
+    fn fast_options_still_reject_bad_input_and_leave_filter_unchanged() {
+        let mut kf = cv_filter_with(FilterOptions::fast());
+        kf.predict().unwrap();
+        let before = (kf.state().to_vec(), kf.covariance().to_vec());
+        assert!(matches!(kf.update(&[f64::NAN]), Err(KalmanError::NonFiniteInput)));
+        assert!(matches!(kf.update(&[1.0, 2.0]), Err(KalmanError::DimensionMismatch { .. })));
+        assert_eq!((kf.state().to_vec(), kf.covariance().to_vec()), before);
+    }
+
+    #[test]
+    fn builder_passes_options_through() {
+        use crate::builder::Covariance;
+        let kf = LinearKalmanFilter::<f64>::builder(2, 1, &[1.0, 0.1, 0.0, 1.0], &[1.0, 0.0])
+            .p0(Covariance::Scalar(1.0))
+            .q(Covariance::Scalar(0.01))
+            .r(Covariance::Scalar(0.1))
+            .options(FilterOptions::fast())
+            .try_build()
+            .unwrap();
+        assert_eq!(kf.options(), FilterOptions::fast());
     }
 }
