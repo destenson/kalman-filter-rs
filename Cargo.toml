@@ -53,6 +53,12 @@ serde = ["dep:serde", "serde/derive"]
 tracing-subscriber = ["dep:tracing-subscriber"]
 prometheus-metrics = ["dep:prometheus-client"]
 
+# macOS-only BLAS backend. Work in progress (DES-142): Cargo does not read
+# target-specific feature tables yet, so this table is currently ignored
+# ("unused manifest key") and `--features accelerate` does not resolve.
+[target.'cfg(target_os = "macos")'.features]
+accelerate = ["blas-src/accelerate"]
+
 [dependencies]
 approx = "0.5"
 num-traits = "0.2"

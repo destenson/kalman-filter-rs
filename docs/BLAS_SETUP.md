@@ -27,7 +27,30 @@ No benchmark in the repository compares the backends, so this crate makes no cla
 
 Enable at most one of them: both together cause linker conflicts. For the same reason `cargo build --all-features` is not a supported invocation.
 
-The manifest does not define features for Intel MKL, Apple Accelerate, netlib or BLIS.
+## Planned BLAS providers (incomplete)
+
+These are unfinished work, not working options. They are kept here so the intended commands are written down.
+
+### Apple Accelerate (macOS)
+
+`Cargo.toml` declares `accelerate = ["blas-src/accelerate"]` in a `[target.'cfg(target_os = "macos")'.features]` table. Cargo does not support target-specific feature tables, so it ignores the table and `--features accelerate` does not resolve yet. Finishing it is tracked as DES-142. The intended usage is:
+
+```bash
+# Accelerate ships with macOS, so nothing needs installing
+cargo build --features "ndarray-linalg,accelerate"
+```
+
+On macOS today you can use Homebrew's OpenBLAS with the existing provider feature:
+
+```bash
+brew install openblas
+export PKG_CONFIG_PATH="/opt/homebrew/opt/openblas/lib/pkgconfig"
+cargo build --features "openblas-system"
+```
+
+### Intel MKL and netlib
+
+`Cargo.toml` has commented-out features for `intel-mkl-dynamic-lp64`, `intel-mkl-dynamic-seq`, `intel-mkl-static-lp64`, `intel-mkl-static-seq`, `netlib-system` and `netlib-static`. Once they are enabled, they would be used like the OpenBLAS providers, for example `cargo build --features "intel-mkl-static-lp64"`.
 
 ## OpenCV
 
