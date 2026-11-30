@@ -40,6 +40,8 @@ jobs:
       run: cargo build --verbose --no-default-features --features libm --target thumbv7em-none-eabihf
     - name: Build without std, with nalgebra
       run: cargo build --verbose --no-default-features --features libm,nalgebra --target thumbv7em-none-eabihf
+    - name: Unit tests without std
+      run: cargo test --verbose --lib --no-default-features --features libm
 
   features:
 
@@ -48,20 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        no_std:
-
-    runs-on: ubuntu-latest
-
-    steps:
-    - uses: actions/checkout@v4
-    - name: Install a bare-metal target
-      run: rustup target add thumbv7em-none-eabihf
-    - name: Build without std
-      run: cargo build --verbose --no-default-features --features libm --target thumbv7em-none-eabihf
-    - name: Build without std, with nalgebra
-      run: cargo build --verbose --no-default-features --features libm,nalgebra --target thumbv7em-none-eabihf
-
-  features:
+        features:
           - "std,naive-matrix"
           - "std,naive-matrix,serde"
           - "std,naive-matrix,parallel"

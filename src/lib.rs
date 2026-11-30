@@ -38,6 +38,12 @@ compile_error!(
 
 extern crate alloc;
 
+// Unit tests run on the host, so they may use std (e.g. `thread_local!`)
+// even when the crate itself is built without it.
+#[cfg(all(test, not(feature = "std")))]
+#[macro_use]
+extern crate std;
+
 /// `alloc` items that `std`'s prelude would otherwise provide.
 mod prelude {
     pub(crate) use alloc::borrow::ToOwned;
