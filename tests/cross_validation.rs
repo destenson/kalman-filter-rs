@@ -1,9 +1,9 @@
-//! Statistical validation tests for Kalman filters
+//! Validation of the linear Kalman filter against analytical results
 //!
-//! These use STANDARD methods from the literature to validate filter consistency:
-//! - NEES (Normalized Estimation Error Squared)
-//! - NIS (Normalized Innovation Squared)
-//! - Chi-squared statistical tests
+//! - convergence to the weighted mean for a static system
+//! - the scalar steady-state (algebraic Riccati) covariance
+//! - zero-mean innovations (raw mean only; NIS is not computed)
+//! - bounded error under model mismatch
 //!
 //! References:
 //! - Bar-Shalom, Y., Li, X. R., & Kirubarajan, T. (2001). Estimation with applications to tracking and navigation.
@@ -91,11 +91,10 @@ fn test_steady_state_convergence() {
     assert_abs_diff_eq!(kf.P[0], p_steady, epsilon = 1e-6);
 }
 
-/// Normalized Innovation Squared (NIS) consistency test
+/// Innovation mean test
 ///
-/// The innovation y = z - H*x should be zero-mean with covariance S = H*P*H' + R
-/// For a consistent filter with correctly specified noise, NIS follows chi-squared distribution
-/// This test verifies innovations have proper statistics
+/// The innovation y = z - H*x should be zero-mean. This checks only the raw
+/// mean; it does not normalize by S = H*P*H' + R, so it is not a NIS test.
 #[test]
 fn test_innovation_statistics() {
     let mut kf = KalmanFilter::<f64>::new(1, 1);

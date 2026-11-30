@@ -142,8 +142,8 @@ kalman_filters = { version = "1", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
-| `naive-matrix` | Pure Rust matrix backend (default, and currently the backend every build uses) |
-| `nalgebra` | Adds `StaticKalmanFilter`, a filter with compile-time dimensions. It does not yet change the matrix backend; see [docs/BLAS_SETUP.md](docs/BLAS_SETUP.md) |
+| `naive-matrix` | Pure Rust matrix backend (default, and currently the only selectable `matrix::DefaultBackend`) |
+| `nalgebra` | Adds `StaticKalmanFilter`, a filter with compile-time dimensions. `KalmanFilterBuilder::build()` then returns it, backed by nalgebra matrices, for (states, measurements) of (1,1), (2,1), (3,1), (4,2) and (6,3). It does not change `matrix::DefaultBackend`; see [docs/BLAS_SETUP.md](docs/BLAS_SETUP.md) |
 | `prometheus-metrics` | Prometheus counters and timers for filter operations (`kalman_filters::metrics`) |
 | `tracing-subscriber` | Pulls in `tracing-subscriber` for the examples' log output |
 | `serde`, `parallel`, `opencv` | Only enable the optional dependency. No code in the crate uses them yet |
@@ -220,7 +220,7 @@ RUST_LOG=debug cargo run
 
 ## Performance
 
-Matrices are stored as row-major `Vec<T>` and operated on by the naive backend. The covariance update uses the simple form `P = (I - K H) P` followed by symmetrization, not the Joseph form. No benchmark comparing backends or other libraries has been recorded yet, so this README makes no speed claims. `cargo bench` runs the benchmarks in `benches/kalman_benchmarks.rs`.
+The dynamically sized filters store matrices as row-major `Vec<T>`; with the `nalgebra` feature, the builder returns a nalgebra-backed `StaticKalmanFilter` for the dimensions listed above. The covariance update uses the simple form `P = (I - K H) P` followed by symmetrization, not the Joseph form. No benchmark comparing backends or other libraries has been recorded yet, so this README makes no speed claims. `cargo bench` runs the benchmarks in `benches/kalman_benchmarks.rs`.
 
 ## Examples
 

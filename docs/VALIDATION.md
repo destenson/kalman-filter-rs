@@ -25,7 +25,7 @@ This page lists what the test suite checks. The linear Kalman filter and the inf
 | **Information Filter Tests** | KF ↔ IF equivalence and Information Form validation | ✅ PASS (11/11) |
 | **Input Validation Module** | Matrix validation and numerical stability checks | ✅ IMPLEMENTED |
 | **Property-Based Tests** | QuickCheck invariants, including KF ↔ IF equivalence | ✅ PASS (3 properties) |
-| **Cross-Validation Tests** | Statistical consistency checks (NEES, NIS); no reference library is run | ✅ PASS (4/4) |
+| **Cross-Validation Tests** | Analytical static-system value, scalar steady-state convergence, innovation mean and model-mismatch bounds; no reference library is run | ✅ PASS (4/4) |
 
 ## Phase 2 Implementation Status
 
@@ -104,14 +104,14 @@ cargo test --test information_tests
 # Property-based testing
 cargo test --test quickcheck_invariants
 
-# Statistical consistency (NEES, NIS)
+# Analytical and steady-state checks
 cargo test --test cross_validation
 ```
 
 ## Known Technical Debt
 
 ### Next Steps for Full Validation
-1. **Cross-Validation**: Compare against FilterPy or another reference implementation; today only statistical consistency is checked
+1. **Cross-Validation**: Compare against FilterPy or another reference implementation; today the tests check analytical values and raw innovation means, not NEES or NIS
 2. **Extended Filter Testing**: Validate EKF, UKF equivalence once API is stabilized
 
 ## Conclusion
