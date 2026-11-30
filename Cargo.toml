@@ -9,8 +9,8 @@ description = "Comprehensive Kalman filter library with multiple variants (EKF, 
 keywords = ["kalman", "filter", "estimation", "tracking", "sensor-fusion"]
 categories = ["algorithms", "mathematics", "science", "simulation"]
 readme = "README.md"
-# Keep CI definitions and generated or stale files out of the published package
-exclude = ["/.github/", "/tarpaulin-report.html", "/TODO.md"]
+# Keep CI definitions and generated reports out of the published package
+exclude = ["/.github/", "/tarpaulin-report.html"]
 
 
 [features]
