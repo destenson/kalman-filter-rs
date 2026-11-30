@@ -880,8 +880,9 @@ mod tests {
     }
 
     #[test]
-    fn test_covariance_update_positive_and_decreasing() {
-        // Test that the covariance update keeps P positive and reduces it
+    fn test_scalar_update_variance() {
+        // Scalar update: P+ = P- R / (P- + R). This checks the value, not the
+        // update form; the filter uses the simple form plus symmetrization.
         let mut kf = KalmanFilter::<f64>::new(1, 1);
         kf.x = vec![0.0];
         kf.P = vec![1.0];
@@ -895,9 +896,13 @@ mod tests {
 
         kf.update(&vec![1.0]).unwrap();
 
-        // Covariance should remain positive
-        assert!(kf.P[0] > 0.0);
-        // Covariance should decrease after update
-        assert!(kf.P[0] < p_before);
+        assert!((p_before - 1.1).abs() < 1e-12);
+        let expected = p_before * 1.0 / (p_before + 1.0);
+        assert!(
+            (kf.P[0] - expected).abs() < 1e-12,
+            "P after update {} != {}",
+            kf.P[0],
+            expected
+        );
     }
 }
