@@ -9,6 +9,7 @@
 //! indexing, so a wrong length truncates instead of panicking, and the inner
 //! loops are free of bounds checks.
 
+use crate::prelude::*;
 use crate::error::{KalmanError, KalmanResult};
 use crate::types::KalmanScalar;
 use num_traits::Float;

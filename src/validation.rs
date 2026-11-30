@@ -5,6 +5,7 @@
 //! correlation matrix), and every tolerance is relative to that unit scale.
 
 use crate::matrix::{cholesky_in_place, rel_tol};
+use crate::prelude::*;
 use crate::types::KalmanScalar;
 
 /// Is the `n × n` row-major matrix `a` finite, symmetric and positive

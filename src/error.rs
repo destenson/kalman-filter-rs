@@ -1,4 +1,5 @@
-use std::fmt;
+use crate::prelude::*;
+use core::fmt;
 
 /// Result type for Kalman filter operations
 pub type KalmanResult<T> = Result<T, KalmanError>;
@@ -63,7 +64,7 @@ impl fmt::Display for KalmanError {
     }
 }
 
-impl std::error::Error for KalmanError {}
+impl core::error::Error for KalmanError {}
 
 #[cfg(test)]
 mod tests {

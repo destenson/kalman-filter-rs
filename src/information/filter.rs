@@ -1,12 +1,13 @@
 //! Core Information Filter implementation
 #![allow(unused)]
 
-use crate::matrix::invert_matrix;
 use crate::information::{InformationForm, InformationMatrix, InformationVector};
 use crate::logging::{
     check_numerical_stability, format_matrix, format_state, log_filter_dimensions,
     matrix_condition_estimate, state_norm,
 };
+use crate::matrix::invert_matrix;
+use crate::prelude::*;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use approx::assert_relative_eq;
 use log::{debug, error, info, trace, warn};

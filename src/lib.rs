@@ -29,9 +29,28 @@
 //! ```
 
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
+#![cfg_attr(not(feature = "std"), no_std)]
+
+#[cfg(not(any(feature = "std", feature = "libm")))]
+compile_error!(
+    "kalman_filters needs float math: enable the `std` feature (default) or, for no_std builds, the `libm` feature"
+);
+
+extern crate alloc;
+
+/// `alloc` items that `std`'s prelude would otherwise provide.
+mod prelude {
+    pub(crate) use alloc::borrow::ToOwned;
+    pub(crate) use alloc::boxed::Box;
+    pub(crate) use alloc::format;
+    pub(crate) use alloc::string::{String, ToString};
+    pub(crate) use alloc::vec;
+    pub(crate) use alloc::vec::Vec;
+}
 
 mod builder;
 pub mod builders;
+#[cfg(feature = "std")]
 pub mod ensemble;
 /// Error types and result definitions for the Kalman filter library
 pub mod error;
@@ -44,6 +63,7 @@ pub(crate) mod matrix;
 #[cfg(feature = "prometheus-metrics")]
 pub mod metrics;
 
+#[cfg(feature = "std")]
 pub mod particle;
 pub mod scented;
 pub mod types;
@@ -52,9 +72,12 @@ pub(crate) mod validation;
 
 // Re-export main types for convenience
 pub use builders::{
-    CubatureKalmanFilterBuilder, EnsembleKalmanFilterBuilder, ExtendedKalmanFilterBuilder,
-    InformationFilterBuilder, ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
+    CubatureKalmanFilterBuilder, ExtendedKalmanFilterBuilder, InformationFilterBuilder,
+    UnscentedKalmanFilterBuilder,
 };
+#[cfg(feature = "std")]
+pub use builders::{EnsembleKalmanFilterBuilder, ParticleFilterBuilder};
+#[cfg(feature = "std")]
 pub use ensemble::{EnsembleKalmanFilter, EnsembleStatistics};
 pub use error::KalmanError;
 pub use extended::ExtendedKalmanFilter;
@@ -63,6 +86,7 @@ pub use extended::ExtendedKalmanFilter;
 pub use filter::linear;
 
 pub use information::filter::InformationFilter;
+#[cfg(feature = "std")]
 pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
 pub use scented::CubatureKalmanFilter;
 pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem};

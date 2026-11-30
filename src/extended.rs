@@ -62,6 +62,7 @@ use crate::logging::{
     log_filter_dimensions, state_norm,
 };
 use crate::matrix as DefaultBackend;
+use crate::prelude::*;
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
@@ -357,9 +358,9 @@ where
         let s_inv = match DefaultBackend::invert_matrix(&s, m) {
             Ok(s_inv) => s_inv,
             Err(e) => {
-            error!("EKF: Failed to invert innovation covariance: {:?}", e);
-            check_numerical_stability(&s, m, "EKF innovation covariance (singular)");
-            return Err(e);
+                error!("EKF: Failed to invert innovation covariance: {:?}", e);
+                check_numerical_stability(&s, m, "EKF innovation covariance (singular)");
+                return Err(e);
             }
         };
 
@@ -833,7 +834,7 @@ mod tests {
 
     // Simple deterministic pseudo-random for tests
     fn rand_simple() -> f64 {
-        use std::cell::Cell;
+        use core::cell::Cell;
         thread_local! {
             static SEED: Cell<u64> = const { Cell::new(12345) };
         }
