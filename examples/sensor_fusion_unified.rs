@@ -154,12 +154,14 @@ fn main() {
     // Process noise (uncertainty in acceleration)
     let q_acc = args.q_acc;
     let mut q = vec![0.0; 36];
-    q[0 * 6 + 0] = dt.powi(4) / 4.0 * q_acc; // x-x
-    q[1 * 6 + 1] = dt.powi(4) / 4.0 * q_acc; // y-y
-    q[2 * 6 + 2] = dt.powi(2) * q_acc;       // vx-vx
-    q[3 * 6 + 3] = dt.powi(2) * q_acc;       // vy-vy
-    q[4 * 6 + 4] = q_acc;                    // ax-ax
-    q[5 * 6 + 5] = q_acc;                    // ay-ay
+    // Row-major index into a 6x6 matrix
+    let idx = |row: usize, col: usize| row * 6 + col;
+    q[idx(0, 0)] = dt.powi(4) / 4.0 * q_acc; // x-x
+    q[idx(1, 1)] = dt.powi(4) / 4.0 * q_acc; // y-y
+    q[idx(2, 2)] = dt.powi(2) * q_acc;       // vx-vx
+    q[idx(3, 3)] = dt.powi(2) * q_acc;       // vy-vy
+    q[idx(4, 4)] = q_acc;                    // ax-ax
+    q[idx(5, 5)] = q_acc;                    // ay-ay
 
     // GPS observation matrix (measures x, y position only)
     let h_gps = vec![
@@ -311,12 +313,12 @@ fn main() {
 
     println!("\nFinal state covariance (diagonal elements):");
     let p = kf.covariance();
-    println!("  X position variance:       {:.6}", p[0 * 6 + 0]);
-    println!("  Y position variance:       {:.6}", p[1 * 6 + 1]);
-    println!("  X velocity variance:       {:.6}", p[2 * 6 + 2]);
-    println!("  Y velocity variance:       {:.6}", p[3 * 6 + 3]);
-    println!("  X acceleration variance:   {:.6}", p[4 * 6 + 4]);
-    println!("  Y acceleration variance:   {:.6}", p[5 * 6 + 5]);
+    println!("  X position variance:       {:.6}", p[idx(0, 0)]);
+    println!("  Y position variance:       {:.6}", p[idx(1, 1)]);
+    println!("  X velocity variance:       {:.6}", p[idx(2, 2)]);
+    println!("  Y velocity variance:       {:.6}", p[idx(3, 3)]);
+    println!("  X acceleration variance:   {:.6}", p[idx(4, 4)]);
+    println!("  Y acceleration variance:   {:.6}", p[idx(5, 5)]);
 
     #[cfg(feature = "nalgebra")]
     println!("\n✓ Using Vec backend (required for dynamic sensor switching)");

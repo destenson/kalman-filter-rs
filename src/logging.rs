@@ -326,10 +326,10 @@ mod tests {
 
     #[test]
     fn test_format_state_single_value() {
-        let state = vec![3.14159];
-        let formatted = format!("{}", format_state(&state, "pi"));
+        let state = vec![1.23456];
+        let formatted = format!("{}", format_state(&state, "v"));
         assert!(
-            formatted.contains("pi=[3.1416"),
+            formatted.contains("v=[1.2346"),
             "Should format with 4 decimal places"
         );
     }

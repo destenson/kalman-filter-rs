@@ -2,15 +2,14 @@
 //
 // This module provides optimized matrix operations for Kalman filtering.
 // It supports multiple backends via feature flags:
-// - `naive-matrix`: Hand-rolled pure Rust (no dependencies, no_std compatible)
-// - `nalgebra`: High-performance pure Rust using nalgebra (default)
-// - `blas-backend`: Maximum performance using ndarray+BLAS
+// - `naive-matrix`: Hand-rolled pure Rust (default)
+// - `nalgebra`: nalgebra-based backend
+// - `blas-backend`: ndarray-based backend
 //
-// # Performance
-//
-// The nalgebra and ndarray+BLAS backends provide 9-13x speedup over naive
-// implementation for matrix sizes typical in Kalman filtering (50x50 to 100x100).
-// For very large matrices (100x100+), the speedup can exceed 13x.
+// Only `naive-matrix` is usable today: whenever it is enabled it is selected,
+// and neither other backend builds without it (the filters are bounded on
+// `KalmanScalar` alone, which does not satisfy their scalar bounds). No
+// benchmark comparing the backends has been recorded.
 //
 // # Example
 //
@@ -38,8 +37,8 @@ mod nalgebra_backend;
 #[cfg(feature = "blas-backend")]
 mod ndarray_backend;
 
-// Backend selection with priority: blas-backend > nalgebra > naive-matrix
-// This ensures the most optimized backend is used when multiple features are enabled
+// Backend selection: `naive-matrix` wins whenever it is enabled, so the default
+// feature set always selects `NaiveBackend`.
 #[cfg(all(feature = "blas-backend", not(feature = "naive-matrix")))]
 pub use ndarray_backend::NdarrayBackend as DefaultBackend;
 

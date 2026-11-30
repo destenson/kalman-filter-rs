@@ -6,13 +6,13 @@ authors = [
     "Claude AI Assistant",
 ]
 license = "MIT"
-# TODO: update to 2024
 edition = "2024"
 repository = "https://github.com/destenson/kalman-filter-rs"
 description = "Comprehensive Kalman filter library with multiple variants (EKF, UKF, Information Filter, Particle Filter, etc.)"
 keywords = ["kalman", "filter", "estimation", "tracking", "sensor-fusion"]
 categories = ["algorithms", "mathematics", "science", "simulation"]
 readme = "README.md"
+exclude = [".github/", ".cargo/", "tarpaulin-report.html", "TODO.md"]
 
 
 [features]
@@ -21,7 +21,8 @@ dev = ["serde", "parallel", "tracing-subscriber", "prometheus-metrics", "nalgebr
 std = ["rand_distr/std"]
 alloc = ["rand_distr/alloc"]
 
-# Matrix operation backends (choose one; naive-matrix is the default)
+# Matrix operation backends. naive-matrix is the default and currently always
+# selected when enabled; nalgebra and blas-backend do not build on their own yet.
 nalgebra = ["dep:nalgebra"]
 naive-matrix = []
 blas-backend = ["dep:ndarray", "std"]
@@ -51,11 +52,6 @@ parallel = ["rayon"]
 serde = ["dep:serde", "serde/derive"]
 tracing-subscriber = ["dep:tracing-subscriber"]
 prometheus-metrics = ["dep:prometheus-client"]
-
-[target.'cfg(target_os = "macos")'.features]
-# macOS-only BLAS backend
-accelerate = ["blas-src/accelerate"]
-
 
 [dependencies]
 approx = "0.5"

@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-**Phase 2 Complete**: The Kalman filter implementation has undergone comprehensive validation through Phase 2 testing, including input validation, Information Filter equivalence, and property-based testing. Core algorithms are mathematically correct with enhanced numerical stability measures.
+This page lists what the test suite checks. The linear Kalman filter and the information filter are covered by deterministic tests, an equivalence property and statistical consistency checks. The nonlinear, ensemble and particle filters have looser coverage; see [Known Gaps](#️-known-gaps).
 
 ## Test Results
 
@@ -18,14 +18,14 @@
 | `test_numerical_stability` | Tests handling of extreme values | ✅ PASS |
 | `test_unobservable_state` | Verifies correct behavior for partial observability | ✅ PASS |
 
-### Phase 2: Extended Validation ✅ (11/12 tests)
+### Phase 2: Extended Validation ✅
 
 | Test Suite | Purpose | Status |
 |------------|---------|---------|
 | **Information Filter Tests** | KF ↔ IF equivalence and Information Form validation | ✅ PASS (11/11) |
 | **Input Validation Module** | Matrix validation and numerical stability checks | ✅ IMPLEMENTED |
-| **Property-Based Tests** | QuickCheck invariant testing | ⚠️ PARTIAL (4/6) |
-| **Cross-Validation Tests** | Reference implementation comparison | ⚠️ PARTIAL (3/4) |
+| **Property-Based Tests** | QuickCheck invariants, including KF ↔ IF equivalence | ✅ PASS (3 properties) |
+| **Cross-Validation Tests** | Statistical consistency checks (NEES, NIS); no reference library is run | ✅ PASS (4/4) |
 
 ## Phase 2 Implementation Status
 
@@ -47,32 +47,20 @@
 3. **Property-Based Testing Framework**
    - QuickCheck integration with custom generators
    - Covariance positive semi-definite invariants
-   - Measurement uncertainty reduction properties
+   - KF ↔ IF equivalence over one predict-update cycle
    - Dimension preservation through predict-update cycles
 
-4. **Enhanced Test Structure**
-   - Organized validation test modules
-   - Utility functions for matrix property checking
-   - Deterministic random number generation for reproducibility
 
-### ⚠️ Identified Issues
+### ⚠️ Known Gaps
 
-1. **Cross-Validation Reference Values**
-   - One test has incorrect reference values from FilterPy
-   - Expected: 1.0833, Actual: 1.0006 (likely different precision/algorithm)
-
-2. **Property-Based Test Edge Cases**
-   - QuickCheck generates extreme values (inf/NaN) causing failures
-   - Need better input value constraints for realistic scenarios
-
-3. **API Evolution**
-   - Some validation tests written for older API versions
-   - Filter constructors now return `Result` types for better error handling
+1. **No reference-library comparison**: no test runs FilterPy, PyKalman or another implementation.
+2. **Particle and ensemble filters are not reproducible**: they draw from an unseeded RNG, so their tests can only check loose bounds.
+3. **Known numerical defects** are tracked as issues, among them the EnKF inflation bias and the UKF returning NaN for `alpha = 0`.
 
 ## Key Findings
 
 ### 1. Mathematical Correctness ✅
-- All Kalman filter variants implement correct equations
+- The linear Kalman filter matches hand-derived values in the core tests
 - KF and Information Filter produce identical results for linear systems
 - State estimates converge to true values when observable
 - Covariance matrix remains positive semi-definite and symmetric
@@ -113,35 +101,25 @@ cargo test --test algorithm_validation
 # Information Filter validation
 cargo test --test information_tests
 
-# Property-based testing (with working tests)
+# Property-based testing
 cargo test --test quickcheck_invariants
 
-# Cross-validation (3/4 tests passing)
+# Statistical consistency (NEES, NIS)
 cargo test --test cross_validation
 ```
 
 ## Known Technical Debt
 
-### API Evolution Issues
-Some validation test modules in `tests/validation/` were written for an older API and need updates:
-- Filter constructors now return `Result<T, KalmanError>` instead of `T`
-- `NonlinearSystem` trait now requires generic parameter `<T: KalmanScalar>`
-- Method signatures have evolved for better error handling
-
 ### Next Steps for Full Validation
-1. **Update Legacy Tests**: Fix compilation errors in `tests/validation/` modules
-2. **Refine QuickCheck Constraints**: Improve value generation to avoid inf/NaN edge cases  
-3. **Cross-Validation Precision**: Investigate reference value discrepancies
-4. **Extended Filter Testing**: Validate EKF, UKF equivalence once API is stabilized
+1. **Cross-Validation**: Compare against FilterPy or another reference implementation; today only statistical consistency is checked
+2. **Extended Filter Testing**: Validate EKF, UKF equivalence once API is stabilized
 
 ## Conclusion
-
-**Phase 2 Status: Substantially Complete** 
 
 The Kalman filter implementation has **validated mathematical correctness** across:
 - ✅ Core linear Kalman Filter (7/7 tests)
 - ✅ Information Filter equivalence (11/11 tests) 
 - ✅ Input validation and numerical stability
-- ✅ Property-based invariant testing (4/6 robust tests)
+- ✅ Property-based invariant testing (3 properties)
 
-The codebase is ready for production use with proper error handling and input validation. Remaining work focuses on test maintenance and extended filter variant validation as the API stabilizes.
+The nonlinear, ensemble and particle filters still need the same depth of validation; see Known Gaps above.

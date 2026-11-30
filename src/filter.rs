@@ -806,9 +806,9 @@ mod tests {
     }
 
     #[test]
-    fn test_measurement_outlier_robustness() {
-        // Standard KF is not robust to outliers - this test documents that behavior
-        // (A robust filter would need different handling)
+    fn test_outlier_pulls_standard_kf_estimate() {
+        // The standard KF is not robust to outliers; this test documents that behavior.
+        // A robust filter would need different handling.
         let mut kf = KalmanFilter::<f64>::new(1, 1);
         kf.x = vec![0.0];
         kf.P = vec![0.1]; // Low uncertainty - we're confident
@@ -840,8 +840,8 @@ mod tests {
     }
 
     #[test]
-    fn test_covariance_symmetry_maintained() {
-        // Covariance matrix must remain symmetric through all operations
+    fn test_covariance_stays_symmetric_positive_definite() {
+        // Covariance must stay symmetric and positive definite through many cycles
         let mut kf = KalmanFilter::<f64>::new(3, 2);
 
         kf.x = vec![1.0, 2.0, 3.0];
@@ -874,6 +874,20 @@ mod tests {
                 "P[1,2] != P[2,1]: {} vs {}",
                 kf.P[5],
                 kf.P[7]
+            );
+
+            // Positive definite: all leading principal minors are positive (Sylvester)
+            let p = &kf.P;
+            let minor1 = p[0];
+            let minor2 = p[0] * p[4] - p[1] * p[3];
+            let minor3 = p[0] * (p[4] * p[8] - p[5] * p[7]) - p[1] * (p[3] * p[8] - p[5] * p[6])
+                + p[2] * (p[3] * p[7] - p[4] * p[6]);
+            assert!(
+                minor1 > 0.0 && minor2 > 0.0 && minor3 > 0.0,
+                "P is not positive definite: minors {}, {}, {}",
+                minor1,
+                minor2,
+                minor3
             );
         }
     }
@@ -1022,13 +1036,17 @@ mod tests {
             kf.P[0]
         );
 
-        // Steady-state covariance should satisfy algebraic Riccati equation
-        // For scalar: P_ss = (sqrt(Q*R) + Q) / (1 + sqrt(Q/R)) approximately
-        // More importantly, it should be bounded by Q and R
-        assert!(kf.P[0] > 0.0, "Steady-state P must be positive");
+        // Scalar random walk (F = H = 1): the steady-state prior variance M solves
+        // the algebraic Riccati equation M = M R / (M + R) + Q, i.e.
+        // M = (Q + sqrt(Q^2 + 4 Q R)) / 2, and the posterior is P = M R / (M + R).
+        let (q, r) = (0.1_f64, 1.0_f64);
+        let m = (q + (q * q + 4.0 * q * r).sqrt()) / 2.0;
+        let p_ss = m * r / (m + r);
         assert!(
-            kf.P[0] < 10.0,
-            "Steady-state P should be much less than initial"
+            (kf.P[0] - p_ss).abs() < 1e-5,
+            "Steady-state P {} does not match the Riccati solution {}",
+            kf.P[0],
+            p_ss
         );
     }
 
@@ -1062,8 +1080,9 @@ mod tests {
     }
 
     #[test]
-    fn test_joseph_form() {
-        // Test Joseph form covariance update for numerical stability
+    fn test_scalar_update_variance() {
+        // Scalar update: P+ = P- R / (P- + R). This checks the value, not the
+        // update form; the filter uses the simple form plus symmetrization.
         let mut kf = KalmanFilter::<f64>::new(1, 1);
         kf.x = vec![0.0];
         kf.P = vec![1.0];
@@ -1077,9 +1096,13 @@ mod tests {
 
         kf.update(&vec![1.0]).unwrap();
 
-        // Covariance should remain positive
-        assert!(kf.P[0] > 0.0);
-        // Covariance should decrease after update
-        assert!(kf.P[0] < p_before);
+        assert!((p_before - 1.1).abs() < 1e-12);
+        let expected = p_before * 1.0 / (p_before + 1.0);
+        assert!(
+            (kf.P[0] - expected).abs() < 1e-12,
+            "P after update {} != {}",
+            kf.P[0],
+            expected
+        );
     }
 }

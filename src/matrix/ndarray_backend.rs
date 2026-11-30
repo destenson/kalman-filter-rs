@@ -1,11 +1,8 @@
 // ndarray+BLAS-based matrix operations
 //
-// This implementation uses ndarray with optional BLAS acceleration for maximum
-// performance. It supports OpenBLAS, Intel MKL, and Apple Accelerate backends.
-// Enable via the `blas-backend` feature flag.
-//
-// Performance: Provides 9-13x speedup over naive implementation for typical
-// Kalman filter dimensions (50x50 to 100x100 matrices).
+// This implementation uses ndarray, with decompositions from ndarray-linalg.
+// It is compiled with the `blas-backend` feature, but does not build yet; see
+// docs/BLAS_SETUP.md. No benchmark against the naive backend has been recorded.
 
 use super::{MatrixDecomposition, MatrixOps};
 use crate::{KalmanError, KalmanResult, KalmanScalar};

@@ -1,18 +1,20 @@
-//! # Kalman Filter Implementation
+//! # kalman_filters
 //!
-//! This crate provides a Kalman filter implementation for state estimation
-//! in linear dynamic systems. The Kalman filter is an optimal recursive
-//! estimator that combines predictions from a system model with measurements
-//! to estimate the true state of a system.
+//! Kalman filter variants for state estimation in noisy systems.
 //!
-//! ## Features
+//! ## Filters
 //!
-//! - Linear Kalman filter with predict and update steps
-//! - Dynamic dimension support without external dependencies
-//! - Support for both f32 and f64 precision
-//! - Builder pattern for easy initialization
-//! - Extended Kalman Filter (EKF) support (future)
-//! - Unscented Kalman Filter (UKF) support (future)
+//! - [`KalmanFilter`]: linear Kalman filter
+//! - [`InformationFilter`]: information (inverse-covariance) form, plus
+//!   sparse, extended and distributed variants in [`information`]
+//! - [`ExtendedKalmanFilter`]: linearizes a [`NonlinearSystem`] with Jacobians
+//! - [`UnscentedKalmanFilter`]: sigma-point filter for nonlinear systems
+//! - [`CubatureKalmanFilter`]: spherical-radial cubature filter
+//! - [`EnsembleKalmanFilter`]: Monte Carlo ensemble filter
+//! - [`ParticleFilter`]: sequential Monte Carlo filter
+//!
+//! Each filter has a builder (for example [`ExtendedKalmanFilterBuilder`]),
+//! works with `f32` or `f64`, and stores matrices as row-major `Vec<T>`.
 //!
 //! ## Example
 //!
@@ -60,6 +62,11 @@ pub mod unscented;
 pub mod unified;
 /// Validation utilities for matrices and numerical stability checks
 pub mod validation;
+
+// Compile the README's code blocks as doctests so they cannot drift from the API.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;
 
 // Re-export main types for convenience
 pub use builder::KalmanFilterBuilder;

@@ -10,10 +10,10 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 
 - **7 Filter Variants**: From basic linear to advanced non-linear and distributed filters
 - **Generic Scalar Types**: Support for both `f32` and `f64` precision
-- **Builder Pattern**: Ergonomic filter construction with compile-time validation
-- **Numerical Stability**: Joseph form covariance updates and symmetry enforcement
+- **Builders**: one builder per filter variant; configuration is validated when `build()` runs
+- **Covariance symmetrization**: the linear and extended filters re-symmetrize the covariance after each update
 - **Logging Support**: Built-in diagnostics via the `log` crate
-- **Optional Features**: Static matrices via `nalgebra`, parallel processing, and more
+- **Optional Features**: fixed-size filters via `nalgebra` and Prometheus metrics; see [Optional Features](#optional-features)
 
 ## Filter Variants
 
@@ -24,7 +24,7 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 ### Non-linear Filters
 - **Extended Kalman Filter (EKF)**: Linearization via Jacobians for non-linear systems
 - **Unscented Kalman Filter (UKF)**: Sigma point sampling for better non-linear handling
-- **Cubature Kalman Filter (CKF)**: High-dimensional non-linear estimation
+- **Cubature Kalman Filter (CKF)**: Spherical-radial cubature rule instead of tuned sigma points
 
 ### Advanced Filters
 - **Ensemble Kalman Filter (EnKF)**: Monte Carlo approach with ensemble members
@@ -77,7 +77,7 @@ println!("Position: {:.2}, Velocity: {:.2}", state[0], state[1]);
 ### Non-linear Example (EKF)
 
 ```rust
-use kalman_filters::{ExtendedKalmanFilter, NonlinearSystem};
+use kalman_filters::{ExtendedKalmanFilterBuilder, NonlinearSystem};
 
 // Define your non-linear system
 struct PendulumSystem {
@@ -117,14 +117,14 @@ impl NonlinearSystem<f64> for PendulumSystem {
 
 // Use the EKF
 let system = PendulumSystem { g: 9.81, l: 1.0 };
-let mut ekf = ExtendedKalmanFilter::new(
-    system,
-    vec![0.1, 0.0],        // initial state
-    vec![0.01, 0.0, 0.0, 0.01],  // initial covariance
-    vec![0.001, 0.0, 0.0, 0.001], // process noise
-    vec![0.01],            // measurement noise
-    0.01,                  // dt
-).unwrap();
+let mut ekf = ExtendedKalmanFilterBuilder::new(system)
+    .initial_state(vec![0.1, 0.0])
+    .initial_covariance(vec![0.01, 0.0, 0.0, 0.01])
+    .process_noise(vec![0.001, 0.0, 0.0, 0.001])
+    .measurement_noise(vec![0.01])
+    .dt(0.01)
+    .build()
+    .unwrap();
 
 ekf.predict();
 ekf.update(&[0.09]).unwrap();
@@ -136,66 +136,69 @@ Enable features in your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kalman_filters = { version = "1.0", features = ["nalgebra", "parallel"] }
+kalman_filters = { version = "1", features = ["nalgebra"] }
 ```
 
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
-| `nalgebra` | Static matrix support with compile-time dimensions |
-| `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
-| `serde` | Serialization support |
-| `legacy` | Backward compatibility with `kalman-filter` v0.1.x |
-| `adskalman` | Comparison with reference implementation |
-| `opencv` | OpenCV integration for computer vision |
-| `tracing-subscriber` | Enhanced logging for examples |
+| `naive-matrix` | Pure Rust matrix backend (default, and currently the backend every build uses) |
+| `nalgebra` | Adds `StaticKalmanFilter`, a filter with compile-time dimensions. It does not yet change the matrix backend; see [docs/BLAS_SETUP.md](docs/BLAS_SETUP.md) |
+| `prometheus-metrics` | Prometheus counters and timers for filter operations (`kalman_filters::metrics`) |
+| `tracing-subscriber` | Pulls in `tracing-subscriber` for the examples' log output |
+| `serde`, `parallel`, `opencv` | Only enable the optional dependency. No code in the crate uses them yet |
+| `blas-backend`, `openblas-system`, `openblas-static` | ndarray/OpenBLAS backend, which does not build yet; see [docs/BLAS_SETUP.md](docs/BLAS_SETUP.md) |
 
 ## Advanced Usage
 
 ### Information Filter for Sensor Networks
 
 ```rust
-use kalman_filters::information::{InformationFilter, DistributedFilter};
+use kalman_filters::information::DistributedInformationFilter;
 
-// Create distributed filter for sensor network
-let mut network = DistributedFilter::new(4, 2);  // 4 states, 2 measurements
+// Two nodes estimating a 2-state system, starting from weak prior information
+let mut network = DistributedInformationFilter::<f64>::new(2);
+let prior_y = vec![0.1, 0.0, 0.0, 0.1]; // information matrix Y = P^-1
+let prior_v = vec![0.0, 0.0];           // information vector y = Y x
+network.add_node(0, prior_y.clone(), prior_v.clone()).unwrap();
+network.add_node(1, prior_y, prior_v).unwrap();
+network.connect_nodes(0, 1, 0).unwrap(); // no communication delay
 
-// Add sensor nodes
-network.add_node(0, information_filter_1);
-network.add_node(1, information_filter_2);
+// Each node measures one state; the update is shared with its neighbours
+network.local_update(0, &[1.0], &[1.0, 0.0], &[0.1]).unwrap();
+network.local_update(1, &[2.0], &[0.0, 1.0], &[0.1]).unwrap();
+network.process_messages().unwrap();
 
-// Connect nodes
-network.add_edge(0, 1, 0.5);  // nodes 0 and 1 communicate
-
-// Run consensus algorithm
-network.consensus_update(10, 1e-6).unwrap();
+let consensus = network.get_consensus_state().unwrap();
+println!("Consensus state: {:?}", consensus);
 ```
 
 ### Particle Filter for Non-Gaussian Systems
 
 ```rust
-use kalman_filters::{ParticleFilter, ResamplingStrategy};
+use kalman_filters::{ParticleFilterBuilder, ResamplingStrategy};
 
-let mut pf = ParticleFilter::new(
-    state_dim: 2,
-    measurement_dim: 1,
-    num_particles: 1000,
-    process_noise: vec![0.1, 0.1],
-    measurement_noise: vec![0.01],
-    resampling_strategy: ResamplingStrategy::Systematic,
-).unwrap();
+let mut pf = ParticleFilterBuilder::<f64>::new(2, 1000) // 2 states, 1000 particles
+    .initial_mean(vec![0.0, 0.0])
+    .initial_std(vec![1.0, 1.0])
+    .process_noise_std(vec![0.1, 0.1])
+    .measurement_noise_std(vec![0.1])
+    .dt(0.1)
+    .resampling_strategy(ResamplingStrategy::Systematic)
+    .build()
+    .unwrap();
 
-// Predict with custom dynamics
-pf.predict_with(|state, _control| {
-    // Your non-linear dynamics here
-    vec![state[0] + 0.1, state[1] * 0.9]
-});
+// Predict with custom dynamics: (state, dt) -> next state
+pf.predict(|state, dt| vec![state[0] + state[1] * dt, state[1] * 0.9]);
 
-// Update with measurement
-pf.update(&[1.0], |state| {
-    // Your measurement model here
-    vec![state[0]]
-}).unwrap();
+// Update with a likelihood function: (state, measurement) -> likelihood
+pf.update(&[1.0], |state, z| {
+    let residual = z[0] - state[0];
+    (-0.5 * residual * residual / 0.01).exp()
+})
+.unwrap();
+
+println!("Estimated mean: {:?}", pf.mean());
 ```
 
 ## Logging and Diagnostics
@@ -217,11 +220,7 @@ RUST_LOG=debug cargo run
 
 ## Performance
 
-The library is optimized for:
-- **Cache efficiency**: Row-major matrix storage
-- **Numerical stability**: Joseph form updates, condition checking
-- **Zero-cost abstractions**: Generic programming with monomorphization
-- **Optional parallelism**: Multi-threading for ensemble/particle filters
+Matrices are stored as row-major `Vec<T>` and operated on by the naive backend. The covariance update uses the simple form `P = (I - K H) P` followed by symmetrization, not the Joseph form. No benchmark comparing backends or other libraries has been recorded yet, so this README makes no speed claims. `cargo bench` runs the benchmarks in `benches/kalman_benchmarks.rs`.
 
 ## Examples
 

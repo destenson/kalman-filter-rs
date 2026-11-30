@@ -55,7 +55,7 @@ This document provides a comprehensive analysis of Kalman filter implementations
 | Feature | Ours | MATLAB | C++ | Python | Julia | Best-in-Class |
 |---------|------|--------|-----|--------|-------|---------------|
 | **Numerical Stability** |
-| Joseph Form | ✅ | ✅ | ✅ | ⚠️ | ✅ | C++ |
+| Joseph Form | ❌ | ✅ | ✅ | ⚠️ | ✅ | C++ |
 | Symmetry Enforcement | ✅ | ✅ | ✅ | ✅ | ✅ | All |
 | Condition Monitoring | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | MATLAB |
 | Adaptive Regularization | ✅ | ✅ | ⚠️ | ❌ | ⚠️ | Ours/MATLAB |
@@ -73,7 +73,7 @@ This document provides a comprehensive analysis of Kalman filter implementations
 | Logging Support | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | Ours |
 | Prometheus Metrics | ✅ | ❌ | ❌ | ❌ | ❌ | Ours |
 | Error Recovery | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | Ours/MATLAB |
-| Cross-validation Tests | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | FilterPy |
+| Cross-validation Tests | ⚠️ | ✅ | ⚠️ | ✅ | ⚠️ | FilterPy |
 
 Legend: ✅ Full support | ⚠️ Partial/Limited | ❌ Not available
 

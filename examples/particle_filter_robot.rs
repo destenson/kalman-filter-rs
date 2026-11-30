@@ -72,7 +72,7 @@ struct Args {
     init_std_y: f64,
 
     /// Initial standard deviation for theta (heading angle)
-    #[arg(long, default_value_t = 3.14159265358979323846)]
+    #[arg(long, default_value_t = std::f64::consts::PI)]
     init_std_theta: f64,
 
     /// Process noise standard deviation for X position

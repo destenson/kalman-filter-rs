@@ -685,7 +685,7 @@ fn bench_real_world_scenarios(c: &mut Criterion) {
 
 // NOTE: adskalman comparison benchmark removed due to API incompatibility
 // and feature removal from Cargo.toml.
-// TODO: Re-enable once adskalman API compatibility is resolved.
+// Re-adding it needs adskalman back as a dev-dependency.
 
 /// Compares f32 vs f64 precision performance to quantify the speed/accuracy tradeoff.
 /// Useful for embedded systems and GPU acceleration where f32 may be preferred.

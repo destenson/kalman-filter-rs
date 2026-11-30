@@ -10,13 +10,12 @@ Thank you for your interest in contributing to the Kalman Filters library! This 
 - [Benchmarks and Performance](#benchmarks-and-performance)
 - [Code Style and Standards](#code-style-and-standards)
 - [Pull Request Process](#pull-request-process)
-- [Progressive Refinement Proposals (PRPs)](#progressive-refinement-proposals-prps)
 
 ## Getting Started
 
 ### Prerequisites
 
-- Rust 1.70 or later
+- Rust 1.85 or later (the crate uses edition 2024)
 - Cargo
 - Git
 
@@ -26,8 +25,8 @@ Thank you for your interest in contributing to the Kalman Filters library! This 
 2. Clone your fork:
 
    ```bash
-   git clone https://github.com/YOUR_USERNAME/kalman-filters.git
-   cd kalman-filters
+   git clone https://github.com/YOUR_USERNAME/kalman-filter-rs.git
+   cd kalman-filter-rs
    ```
 
 3. Add the upstream repository:
@@ -236,8 +235,10 @@ cargo fmt
 Run `clippy` to catch common mistakes:
 
 ```bash
-cargo clippy -- -D warnings
+cargo clippy --all-targets
 ```
+
+CI fails on clippy errors. The existing code still produces clippy warnings that are being cleaned up separately; new code should not add to them.
 
 ### Documentation
 
@@ -256,7 +257,7 @@ cargo clippy -- -D warnings
 ## Pull Request Process
 
 1. **Ensure all tests pass**: `cargo test`
-2. **Run clippy**: `cargo clippy -- -D warnings`
+2. **Run clippy**: `cargo clippy --all-targets`
 3. **Format code**: `cargo fmt`
 4. **Run benchmarks locally**: `cargo bench` (if performance-related)
 5. **Update documentation**: If you changed public APIs
@@ -286,50 +287,12 @@ Use conventional commit style:
 4. **Discussion**: Address questions and feedback
 5. **Approval**: Once approved and CI passes, your PR will be merged
 
-## Progressive Refinement Proposals (PRPs)
-
-For larger features or refactoring work, we use Progressive Refinement Proposals (PRPs).
-
-### What is a PRP?
-
-A PRP is a structured proposal for a 2-4 hour task that includes:
-
-- Clear objectives
-- Implementation steps
-- Validation gates
-- Success criteria
-
-### PRP Directory
-
-See `PRPs/README.md` for:
-
-- Complete list of PRPs
-- Implementation status
-- Dependencies between PRPs
-- How to create new PRPs
-
-### Working on PRPs
-
-1. Browse available PRPs in `PRPs/`
-2. Choose one that matches your interests
-3. Check dependencies are completed
-4. Follow the implementation tasks
-5. Run validation gates
-6. Submit PR with PRP reference
-
-### Creating a New PRP
-
-1. Use the template in `PRPs/templates/prp_base.md`
-2. Ensure scope is 2-4 hours
-3. Include specific file locations and validation commands
-4. Submit as PR with `[PRP]` prefix
-
 ## Getting Help
 
 - **Questions**: Open a GitHub Discussion
 - **Bugs**: Open a GitHub Issue with "bug" label
 - **Feature requests**: Open a GitHub Issue with "enhancement" label
-- **Security issues**: Email the maintainers privately (see README.md)
+- **Security issues**: Use GitHub private vulnerability reporting on the repository
 
 ## Code of Conduct
 
@@ -345,6 +308,5 @@ Contributors are recognized in:
 
 - Git commit history
 - Release notes for significant contributions
-- AUTHORS file (if we create one)
 
 Thank you for contributing to Kalman Filters!
