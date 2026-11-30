@@ -75,17 +75,17 @@ mod tests {
     #[test]
     fn test_kalman_scalar_f32() {
         assert_eq!(<f32 as KalmanScalar>::epsilon(), 1e-6);
-        let val = 3.14_f32;
+        let val = 2.5_f32;
         assert_eq!(val.Epsilon(), 1e-6);
-        assert!((val.to_f64() - 3.14).abs() < 0.01);
+        assert!((val.to_f64() - 2.5).abs() < 1e-12);
     }
 
     #[test]
     fn test_kalman_scalar_f64() {
         assert_eq!(<f64 as KalmanScalar>::epsilon(), 1e-10);
-        let val = 3.14159_f64;
+        let val = 1.23456_f64;
         assert_eq!(val.Epsilon(), 1e-10);
-        assert!((val.to_f64() - 3.14159).abs() < 1e-10);
+        assert!((val.to_f64() - 1.23456).abs() < 1e-10);
     }
 
     #[test]

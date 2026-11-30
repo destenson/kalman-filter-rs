@@ -125,11 +125,11 @@ fn main() {
     }
 
     println!("\nFinal state covariance (diagonal elements):");
-    let p = kf.covariance();
-    println!("X position variance:  {:.6}", p[0 * 4 + 0]);
-    println!("Y position variance:  {:.6}", p[1 * 4 + 1]);
-    println!("X velocity variance:  {:.6}", p[2 * 4 + 2]);
-    println!("Y velocity variance:  {:.6}", p[3 * 4 + 3]);
+    let p = kf.covariance(); // 4x4 row-major; the diagonal is at 0, 5, 10, 15
+    println!("X position variance:  {:.6}", p[0]);
+    println!("Y position variance:  {:.6}", p[5]);
+    println!("X velocity variance:  {:.6}", p[10]);
+    println!("Y velocity variance:  {:.6}", p[15]);
 
     println!("\nThe filter tracked the 2D position and estimated velocities");
     println!("from noisy position measurements.");
