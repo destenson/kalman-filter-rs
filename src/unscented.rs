@@ -310,6 +310,7 @@ where
 
                 if i == j {
                     if sum <= T::zero() {
+                        debug!("UKF: Cholesky decomposition failed - negative diagonal element at ({},{}) = {:.6e}", i, j, KalmanScalar::to_f64(&sum));
                         return Err(KalmanError::SingularMatrix);
                     }
                     L[i * n + j] = sum.sqrt();

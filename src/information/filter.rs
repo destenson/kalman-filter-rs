@@ -43,6 +43,12 @@ impl<T: KalmanScalar> InformationState<T> {
     pub fn from_information(Y: Vec<T>, y: Vec<T>) -> KalmanResult<Self> {
         let dim = y.len();
         if Y.len() != dim * dim {
+            debug!(
+                "Information Filter: dimension mismatch: expected {}x{}, got len={}",
+                dim,
+                dim,
+                Y.len()
+            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (dim, dim),
                 actual: (Y.len() / dim, dim),
@@ -58,6 +64,12 @@ impl<T: KalmanScalar> InformationState<T> {
     pub fn from_state_covariance(state: &[T], covariance: &[T]) -> KalmanResult<Self> {
         let dim = state.len();
         if covariance.len() != dim * dim {
+            debug!(
+                "Information Filter: covariance dimension mismatch: expected {}x{}, got len={}",
+                dim,
+                dim,
+                covariance.len()
+            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (dim, dim),
                 actual: (covariance.len() / dim, dim),
@@ -193,6 +205,12 @@ impl<T: KalmanScalar> InformationFilter<T> {
 
         // Validate dimensions
         if initial_Y.len() != state_dim * state_dim {
+            debug!(
+                "Information Filter: initial Y dimension mismatch: expected {}x{}, got len={}",
+                state_dim,
+                state_dim,
+                initial_Y.len()
+            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (state_dim, state_dim),
                 actual: (initial_Y.len() / state_dim, state_dim),

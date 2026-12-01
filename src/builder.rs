@@ -128,14 +128,17 @@ where
         let m = self.measurement_dim;
 
         if !is_symmetric(&initial_covariance, n) {
+            debug!("KalmanFilterBuilder: initial_covariance is not symmetric (size={n}x{n})");
             return Err(KalmanError::InvalidCovariance);
         }
         debug!("Initial covariance matrix validated as symmetric");
         if !is_symmetric(&process_noise, n) {
+            debug!("KalmanFilterBuilder: process_noise is not symmetric (size={n}x{n})");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
         debug!("Process noise matrix validated as symmetric");
         if !is_symmetric(&measurement_noise, m) {
+            debug!("KalmanFilterBuilder: measurement_noise is not symmetric (size={m}x{m})");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
         debug!("Measurement noise matrix validated as symmetric");
@@ -170,6 +173,14 @@ where
         for j in i + 1..size {
             let diff = (matrix[i * size + j] - matrix[j * size + i]).abs();
             if diff > <T as KalmanScalar>::epsilon() {
+                debug!(
+                    "Matrix symmetry check failed at ({},{}) and ({},{}): diff={:.6e}",
+                    i,
+                    j,
+                    j,
+                    i,
+                    KalmanScalar::to_f64(&diff)
+                );
                 return false;
             }
         }

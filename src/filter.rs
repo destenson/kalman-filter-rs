@@ -119,6 +119,13 @@ where
             match rows.checked_mul(cols) {
                 Some(len) if len == data.len() => {}
                 _ => {
+                    debug!(
+                        "{} dimension mismatch: expected {}x{}, got len={}",
+                        what,
+                        rows,
+                        cols,
+                        data.len()
+                    );
                     return Err(KalmanError::DimensionMismatch {
                         expected: (rows, cols),
                         actual: (data.len(), 1),
@@ -130,6 +137,7 @@ where
         // Reject non-finite inputs (DES-150).
         for (data, _, _, what) in inputs {
             if !all_finite(data) {
+                debug!("{} contains a NaN or infinite value", what);
                 return Err(match what {
                     "initial covariance" => KalmanError::InvalidCovariance,
                     "process noise" | "measurement noise" => KalmanError::InvalidNoiseCovariance,
@@ -143,14 +151,19 @@ where
         // relative to each matrix's own scale, so a model is accepted or
         // rejected the same way in any units (DES-149, DES-151).
         if !is_psd(&initial_covariance, n) {
+            debug!("Initial covariance is not symmetric positive semi-definite");
             return Err(KalmanError::InvalidCovariance);
         }
         if !is_psd(&process_noise, n) {
+            debug!("Process noise is not symmetric positive semi-definite");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
         if !is_psd(&measurement_noise, m)
             || (0..m).any(|i| measurement_noise[i * m + i] <= T::zero())
         {
+            debug!(
+                "Measurement noise is not symmetric positive semi-definite with a positive diagonal"
+            );
             return Err(KalmanError::InvalidNoiseCovariance);
         }
 
@@ -344,7 +357,10 @@ where
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "singular_matrix");
             return Err(match e {
-                CholeskyError::Singular => KalmanError::SingularMatrix,
+                CholeskyError::Singular => {
+                    debug!("Innovation covariance is singular");
+                    KalmanError::SingularMatrix
+                }
                 CholeskyError::NonFinite => {
                     KalmanError::FilterDivergence("innovation covariance is not finite".to_string())
                 }
@@ -426,6 +442,7 @@ where
             )));
         }
         if !psd_to_working_precision(&new_p, n) {
+            debug!("Innovation covariance is too ill-conditioned for a valid posterior covariance");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "singular_matrix");
             return Err(KalmanError::SingularMatrix);
@@ -500,6 +517,12 @@ where
             }
 
             if pivot.abs() < <T as KalmanScalar>::epsilon() {
+                debug!(
+                    "Matrix inversion failed: pivot {:.6e} at position ({}, {})",
+                    KalmanScalar::to_f64(&pivot),
+                    i,
+                    i
+                );
                 return Err(KalmanError::SingularMatrix);
             }
 

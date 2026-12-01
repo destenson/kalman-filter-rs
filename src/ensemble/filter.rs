@@ -472,6 +472,12 @@ where
             // Find pivot
             let mut pivot = a[i * size + i];
             if pivot.abs() < T::from(1e-10).unwrap() {
+                debug!(
+                    "EnKF matrix inversion: Singular matrix encountered at pivot ({}, {}) = {:.6e}",
+                    i,
+                    i,
+                    KalmanScalar::to_f64(&pivot)
+                );
                 return Err(KalmanError::SingularMatrix);
             }
 
