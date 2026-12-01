@@ -4,28 +4,70 @@
 //! Without it they expand to nothing, so the crate builds without `log` and
 //! the arguments are never evaluated, the same as a disabled `log` level.
 
-macro_rules! define_log_macro {
-    ($d:tt $name:ident) => {
-        #[cfg(feature = "log")]
-        macro_rules! $name {
-                    ($d($d t:tt)*) => {
-                        ::log::$name!($d($d t)*)
-                    };
-                }
-        #[cfg(not(feature = "log"))]
-        macro_rules! $name {
-            ($d($d t:tt)*) => {
-                ()
-            };
-        }
+#[cfg(feature = "log")]
+macro_rules! error {
+    ($($t:tt)*) => {
+        ::log::error!($($t)*)
+    };
+}
+#[cfg(not(feature = "log"))]
+macro_rules! error {
+    ($($t:tt)*) => {
+        ()
     };
 }
 
-define_log_macro!($ error);
-define_log_macro!($ warn);
-define_log_macro!($ info);
-define_log_macro!($ debug);
-define_log_macro!($ trace);
+#[cfg(feature = "log")]
+macro_rules! warn {
+    ($($t:tt)*) => {
+        ::log::warn!($($t)*)
+    };
+}
+#[cfg(not(feature = "log"))]
+macro_rules! warn {
+    ($($t:tt)*) => {
+        ()
+    };
+}
+
+#[cfg(feature = "log")]
+macro_rules! info {
+    ($($t:tt)*) => {
+        ::log::info!($($t)*)
+    };
+}
+#[cfg(not(feature = "log"))]
+macro_rules! info {
+    ($($t:tt)*) => {
+        ()
+    };
+}
+
+#[cfg(feature = "log")]
+macro_rules! debug {
+    ($($t:tt)*) => {
+        ::log::debug!($($t)*)
+    };
+}
+#[cfg(not(feature = "log"))]
+macro_rules! debug {
+    ($($t:tt)*) => {
+        ()
+    };
+}
+
+#[cfg(feature = "log")]
+macro_rules! trace {
+    ($($t:tt)*) => {
+        ::log::trace!($($t)*)
+    };
+}
+#[cfg(not(feature = "log"))]
+macro_rules! trace {
+    ($($t:tt)*) => {
+        ()
+    };
+}
 
 /// `log_enabled!(Trace)`: whether that level is enabled. Always `false`
 /// without the `log` feature.
