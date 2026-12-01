@@ -5,6 +5,8 @@
 //! Backported from the 2.0 linear core (`dev-main`, `src/matrix` and
 //! `src/validation.rs`) for 1.0.2.
 
+use crate::prelude::*;
+
 use crate::types::KalmanScalar;
 use num_traits::Float;
 

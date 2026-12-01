@@ -4,6 +4,8 @@
 //! non-Gaussian systems using weighted particle samples.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
+use crate::prelude::*;
+
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};

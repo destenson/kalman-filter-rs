@@ -57,6 +57,8 @@
 //! ```
 #![allow(unused)]
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::linalg::all_finite;
 use crate::logging::{

@@ -1,6 +1,8 @@
 //! Core Information Filter implementation
 #![allow(unused)]
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::information::{InformationForm, InformationMatrix, InformationVector};
 use crate::logging::{

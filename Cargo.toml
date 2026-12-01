@@ -15,23 +15,30 @@ exclude = ["/.github/", "/tarpaulin-report.html"]
 
 [features]
 default = ["std", "log"]
-std = ["rand_distr/std","adskalman?/std"]
+std = ["alloc", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std"]
 alloc = ["rand_distr/alloc"]
+# no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
+# (a global allocator is required) and uses `libm` for float math:
+# `cargo build --no-default-features --features libm`.
+# The particle and ensemble filters, the distributed, consensus and sparse
+# information filters, and the parallel, OpenCV, metrics and
+# tracing-subscriber features need `std`.
+libm = ["num-traits/libm"]
 nalgebra = ["dep:nalgebra"]
-opencv = ["dep:opencv"]
-parallel = ["rayon"]
+opencv = ["dep:opencv", "std"]
+parallel = ["rayon", "std"]
 serde = ["dep:serde", "serde/derive"]
 adskalman = ["dep:adskalman"]
 legacy = []
-tracing-subscriber = ["dep:tracing-subscriber"]
-prometheus-metrics = ["dep:prometheus-client"]
+tracing-subscriber = ["dep:tracing-subscriber", "std"]
+prometheus-metrics = ["dep:prometheus-client", "std"]
 log = ["dep:log"]
 
 
 [dependencies]
-approx = "0.5"
-num-traits = "0.2"
-rand = "0.8"
+approx = { version = "0.5", default-features = false }
+num-traits = { version = "0.2", default-features = false }
+rand = { version = "0.8", default-features = false }
 rand_distr = { version = "0.4", default-features = false }
 nalgebra = { version = "0.34.1", optional = true }
 opencv = { version = "0.95.1", optional = true }
@@ -41,6 +48,15 @@ adskalman = { version = "0.17.0", optional = true }
 log = { version = "0.4.28", optional = true }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"], optional = true }
 prometheus-client = { version = "0.24.0", optional = true }
+
+# On targets that have an OS (and so `std`), these dependencies keep the
+# `std` features they have always had, so builds with
+# `default-features = false` behave as before. Bare-metal targets
+# (`target_os = "none"`) leave them off for no_std builds.
+[target.'cfg(not(target_os = "none"))'.dependencies]
+approx = { version = "0.5", features = ["std"] }
+num-traits = { version = "0.2", features = ["std"] }
+rand = { version = "0.8", features = ["std", "std_rng"] }
 
 
 [dev-dependencies]

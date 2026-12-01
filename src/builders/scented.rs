@@ -1,5 +1,7 @@
 //! Builder for Cubature Kalman Filter
 
+use crate::prelude::*;
+
 use crate::scented::CubatureKalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 

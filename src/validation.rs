@@ -1,3 +1,5 @@
+use crate::prelude::*;
+
 // Input validation and numerical stability utilities
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::Float;

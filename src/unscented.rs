@@ -49,6 +49,8 @@
 //! ```
 #![allow(unused)]
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,

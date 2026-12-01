@@ -1,5 +1,7 @@
 //! Consensus algorithms for distributed information filtering
 
+use crate::prelude::*;
+
 use crate::information::InformationState;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::Zero;

@@ -41,13 +41,31 @@
 //! kf.update(&[1.0]).unwrap();
 //! ```
 
+// no_std builds are opt-in: the crate drops `std` only when the `libm`
+// feature is on and `std` is off, so `default-features = false` builds
+// without `libm` keep every filter, as before.
+#![cfg_attr(all(feature = "libm", not(feature = "std")), no_std)]
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
+
+extern crate alloc;
+
+/// `alloc` items that `std`'s prelude would otherwise provide.
+#[allow(unused_imports)]
+mod prelude {
+    pub(crate) use alloc::borrow::ToOwned;
+    pub(crate) use alloc::boxed::Box;
+    pub(crate) use alloc::format;
+    pub(crate) use alloc::string::{String, ToString};
+    pub(crate) use alloc::vec;
+    pub(crate) use alloc::vec::Vec;
+}
 
 #[macro_use]
 mod macros;
 
 pub mod builder;
 pub mod builders;
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub mod ensemble;
 /// Error types and result definitions for the Kalman filter library
 pub mod error;
@@ -60,6 +78,7 @@ pub mod logging;
 #[cfg(feature = "prometheus-metrics")]
 pub mod metrics;
 
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub mod particle;
 pub mod scented;
 pub mod types;
@@ -70,9 +89,12 @@ pub mod validation;
 // Re-export main types for convenience
 pub use builder::KalmanFilterBuilder;
 pub use builders::{
-    CubatureKalmanFilterBuilder, EnsembleKalmanFilterBuilder, ExtendedKalmanFilterBuilder,
-    InformationFilterBuilder, ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
+    CubatureKalmanFilterBuilder, ExtendedKalmanFilterBuilder, InformationFilterBuilder,
+    UnscentedKalmanFilterBuilder,
 };
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+pub use builders::{EnsembleKalmanFilterBuilder, ParticleFilterBuilder};
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub use ensemble::{EnsembleKalmanFilter, EnsembleStatistics};
 pub use error::KalmanError;
 pub use extended::ExtendedKalmanFilter;
@@ -86,6 +108,7 @@ pub use filter::KalmanFilter;
 pub use filter::KalmanFilter as ModernKalmanFilter;
 
 pub use information::filter::InformationFilter;
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
 pub use scented::CubatureKalmanFilter;
 pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem};
