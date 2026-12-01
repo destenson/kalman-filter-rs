@@ -160,7 +160,7 @@ impl<T: KalmanScalar> HybridFilter<T> {
     /// Automatically choose form based on measurement sparsity
     pub fn auto_select_form(&mut self, H: &[T]) -> KalmanResult<()> {
         // An empty H has no defined sparsity (0/0), which used to select the
-        // covariance form silently (DES-168).
+        // covariance form silently.
         if H.is_empty() {
             let (n, m) = match (&self.kf, &self.inf) {
                 (Some(kf), _) => (kf.state_dim, kf.measurement_dim),

@@ -3,7 +3,7 @@
 //! PSD checks used to validate inputs and results.
 //!
 //! Backported from the 2.0 linear core (`dev-main`, `src/matrix` and
-//! `src/validation.rs`) for 1.0.2 (DES-145, DES-147, DES-148, DES-149, DES-151).
+//! `src/validation.rs`) for 1.0.2.
 
 use crate::types::KalmanScalar;
 use num_traits::Float;

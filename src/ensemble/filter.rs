@@ -307,7 +307,7 @@ where
                 KalmanScalar::to_f64(&self.inflation_factor)
             );
             // Inflate around the forecast mean, not the pre-forecast one, so
-            // inflation widens the spread without shifting the ensemble (DES-170).
+            // inflation widens the spread without shifting the ensemble.
             let m_t = T::from(m).unwrap();
             for i in 0..n {
                 let row = &mut new_ensemble[i * m..(i + 1) * m];

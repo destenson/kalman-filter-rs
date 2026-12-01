@@ -98,8 +98,8 @@ where
         log_filter_dimensions(n, m, None);
 
         // Validate dimensions. Zero dimensions and overflowing products are
-        // rejected instead of panicking (DES-152); a wrong length reports the
-        // supplied length as `(len, 1)` rather than a truncated shape (DES-164).
+        // rejected instead of panicking; a wrong length reports the
+        // supplied length as `(len, 1)` rather than a truncated shape.
         if n == 0 || m == 0 {
             return Err(KalmanError::DimensionMismatch {
                 expected: (n.max(1), m.max(1)),
@@ -133,7 +133,7 @@ where
             }
         }
 
-        // Reject non-finite inputs (DES-150).
+        // Reject non-finite inputs.
         for (data, _, _, what) in inputs {
             if !all_finite(data) {
                 debug!("{} contains a NaN or infinite value", what);
@@ -148,7 +148,7 @@ where
         // P0 and Q must be symmetric positive semi-definite, and R symmetric
         // positive semi-definite with a positive diagonal. The checks are
         // relative to each matrix's own scale, so a model is accepted or
-        // rejected the same way in any units (DES-149, DES-151).
+        // rejected the same way in any units.
         if !is_psd(&initial_covariance, n) {
             debug!("Initial covariance is not symmetric positive semi-definite");
             return Err(KalmanError::InvalidCovariance);
@@ -237,7 +237,7 @@ where
         }
 
         // Then compute (F * P) * F^T + Q on the upper triangle and mirror it,
-        // so P stays exactly symmetric (DES-147).
+        // so P stays exactly symmetric.
         let mut new_p = self.Q.clone();
         for i in 0..n {
             for j in i..n {
@@ -248,7 +248,7 @@ where
         }
         mirror_upper(&mut new_p, n);
 
-        // Never commit a non-finite estimate (DES-146). `predict` cannot return
+        // Never commit a non-finite estimate. `predict` cannot return
         // an error in 1.x, so the step is skipped and the error is logged.
         if !all_finite(&new_x) || !all_finite(&new_p) {
             error!("Predict produced a non-finite state or covariance; the step was not applied");
@@ -298,7 +298,7 @@ where
             });
         }
 
-        // Reject non-finite measurements (DES-150).
+        // Reject non-finite measurements.
         if !all_finite(measurement) {
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
@@ -350,7 +350,7 @@ where
 
         // Factor S = L L^T with a pivot test relative to each diagonal entry of
         // S, so singularity is detected at any scale and a well-conditioned S
-        // is accepted at any scale (DES-145, DES-148). S is never inverted.
+        // is accepted at any scale. S is never inverted.
         trace!("Factoring innovation covariance");
         if let Err(e) = cholesky_in_place(&mut s, m, rel_tol::<T>(m)) {
             #[cfg(feature = "prometheus-metrics")]
@@ -392,7 +392,7 @@ where
             }
         }
 
-        // Joseph form: P+ = A P A^T + K R K^T, a sum of PSD terms (DES-147).
+        // Joseph form: P+ = A P A^T + K R K^T, a sum of PSD terms.
         let mut ap = vec![T::zero(); n * n];
         for i in 0..n {
             for j in 0..n {
@@ -426,7 +426,7 @@ where
         mirror_upper(&mut new_p, n);
 
         // Commit only a finite estimate with a covariance that is PSD to
-        // working precision (DES-145, DES-146).
+        // working precision.
         if !all_finite(&new_x) || !all_finite(&new_p) {
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "divergence");
