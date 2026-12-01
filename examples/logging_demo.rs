@@ -180,18 +180,35 @@ fn demo_numerical_issues() {
     // Try to update - may trigger warnings about innovation covariance
     let _ = kf.update(&[1.0]);
 
-    // Create a filter that will have a singular innovation covariance
-    let mut bad_kf = KalmanFilterBuilder::<f64>::new(2, 2)
+    // Zero measurement noise is rejected when the filter is built, and the
+    // error is logged.
+    match KalmanFilterBuilder::<f64>::new(2, 2)
         .initial_state(vec![0.0, 0.0])
-        .initial_covariance(vec![0.0, 0.0, 0.0, 0.0]) // zero covariance!
+        .initial_covariance(vec![1.0, 0.0, 0.0, 1.0])
         .transition_matrix(vec![1.0, 0.0, 0.0, 1.0])
-        .process_noise(vec![0.0, 0.0, 0.0, 0.0]) // zero process noise
+        .process_noise(vec![0.0, 0.0, 0.0, 0.0])
         .observation_matrix(vec![1.0, 0.0, 0.0, 1.0])
         .measurement_noise(vec![0.0, 0.0, 0.0, 0.0]) // zero measurement noise!
         .build()
+    {
+        Ok(_) => debug!("Zero measurement noise was accepted unexpectedly"),
+        Err(e) => info!("Construction failed as expected: {:?}", e),
+    }
+
+    // A valid filter whose innovation covariance is singular: two sensors
+    // read the same state with perfectly correlated noise, and P = 0, so
+    // S = H P H^T + R = R has rank 1.
+    let mut bad_kf = KalmanFilterBuilder::<f64>::new(2, 2)
+        .initial_state(vec![0.0, 0.0])
+        .initial_covariance(vec![0.0, 0.0, 0.0, 0.0]) // zero covariance
+        .transition_matrix(vec![1.0, 0.0, 0.0, 1.0])
+        .process_noise(vec![0.0, 0.0, 0.0, 0.0]) // zero process noise
+        .observation_matrix(vec![1.0, 0.0, 1.0, 0.0]) // both sensors read x[0]
+        .measurement_noise(vec![1.0, 1.0, 1.0, 1.0]) // perfectly correlated noise
+        .build()
         .unwrap();
 
-    warn!("Created filter with zero covariances to demonstrate error logging");
+    warn!("Created filter with a singular innovation covariance to demonstrate error logging");
 
     bad_kf.predict();
 
