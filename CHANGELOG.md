@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `no_std` support. With the default features off and the new `libm` feature on, the crate builds on `core` + `alloc` (for example for `thumbv7em-none-eabihf`), with `libm` supplying float math. The linear, extended, unscented, cubature, information and extended information filters work without `std`. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. Builds that already turn off the default features without enabling `libm` are unchanged.
+
+### Changed
+
+- The `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features now turn on `std`.
+
 ## [1.0.2]
 
 No public API changes from 1.0.1 (`cargo semver-checks` reports no semver update required). Some calls that used to panic, silently store NaN, or silently do nothing now return an error or skip the step instead. See **Changed behaviour**.

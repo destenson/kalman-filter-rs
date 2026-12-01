@@ -4,6 +4,8 @@
 //! matrix formatting, and diagnostic information. All logging is done through
 //! the `log` crate facade, allowing users to control logging output.
 
+use crate::prelude::*;
+
 use crate::types::KalmanScalar;
 use core::fmt;
 
@@ -79,14 +81,14 @@ impl<T: KalmanScalar> fmt::Display for StateFormatter<'_, T> {
 
 /// Calculate the Frobenius norm of a state vector
 pub fn state_norm<T: KalmanScalar>(state: &[T]) -> f64 {
-    state
+    let sum = state
         .iter()
         .map(|x| {
             let val = KalmanScalar::to_f64(x);
             val * val
         })
-        .sum::<f64>()
-        .sqrt()
+        .sum::<f64>();
+    num_traits::Float::sqrt(sum)
 }
 
 /// Calculate the condition number of a matrix (ratio of largest to smallest singular value)
@@ -97,14 +99,15 @@ pub fn matrix_condition_estimate<T: KalmanScalar>(matrix: &[T], size: usize) -> 
     }
 
     // Calculate Frobenius norm as an estimate
-    let norm: f64 = matrix
-        .iter()
-        .map(|x| {
-            let val = KalmanScalar::to_f64(x);
-            val * val
-        })
-        .sum::<f64>()
-        .sqrt();
+    let norm: f64 = num_traits::Float::sqrt(
+        matrix
+            .iter()
+            .map(|x| {
+                let val = KalmanScalar::to_f64(x);
+                val * val
+            })
+            .sum::<f64>(),
+    );
 
     // Find minimum diagonal element as estimate of smallest eigenvalue
     let mut min_diag = f64::MAX;

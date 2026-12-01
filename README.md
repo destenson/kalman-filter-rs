@@ -142,12 +142,26 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
+| `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
 | `legacy` | Legacy `KalmanFilter` API compatibility layer (see the `legacy` example) |
 | `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
+
+### `no_std`
+
+The crate can run without the standard library, on `core` + `alloc` (a global allocator is required). Turn off the default features and turn on `libm`:
+
+```toml
+[dependencies]
+kalman_filters = { version = "1.1", default-features = false, features = ["libm"] }
+```
+
+Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. The `log` feature works without `std`. `no_std` builds need Rust 1.81 or newer.
+
+Turning off the default features without turning on `libm` still builds with the standard library, with every filter available, as in 1.0.
 
 The following features are declared for planned work but **do not change any behavior yet** in 1.0.x:
 

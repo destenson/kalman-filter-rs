@@ -1,5 +1,7 @@
 //! Distributed Information Filter for sensor networks
 
+use crate::prelude::*;
+
 use crate::information::{InformationForm, InformationState};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::Zero;

@@ -1,7 +1,9 @@
 //! Type definitions for Kalman filter implementation
 
+use crate::prelude::*;
+
+use core::fmt;
 use num_traits::Float;
-use std::fmt;
 
 #[deprecated(note = "Use crate::error::{KalmanError, KalmanResult} instead")]
 pub use crate::error::{KalmanError, KalmanResult};

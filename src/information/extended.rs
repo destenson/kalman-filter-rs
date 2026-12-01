@@ -1,5 +1,7 @@
 //! Extended Information Filter (EIF) for nonlinear systems
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::information::{InformationForm, InformationState};
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};

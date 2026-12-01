@@ -1,5 +1,7 @@
 //! Builder for Extended Kalman Filter
 
+use crate::prelude::*;
+
 use crate::extended::ExtendedKalmanFilter;
 use crate::logging::{check_numerical_stability, log_filter_dimensions};
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};

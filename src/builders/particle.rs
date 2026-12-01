@@ -1,5 +1,7 @@
 //! Builder for Particle Filter
 
+use crate::prelude::*;
+
 use crate::particle::{ParticleFilter, ResamplingStrategy};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 

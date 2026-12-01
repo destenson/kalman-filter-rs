@@ -1,4 +1,6 @@
-use std::fmt;
+use crate::prelude::*;
+
+use core::fmt;
 
 /// Result type for Kalman filter operations
 pub type KalmanResult<T> = Result<T, KalmanError>;
@@ -57,7 +59,12 @@ impl fmt::Display for KalmanError {
     }
 }
 
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
 impl std::error::Error for KalmanError {}
+
+// `core::error::Error` needs Rust 1.81, so only no_std builds use it.
+#[cfg(all(feature = "libm", not(feature = "std")))]
+impl core::error::Error for KalmanError {}
 
 #[cfg(test)]
 mod tests {

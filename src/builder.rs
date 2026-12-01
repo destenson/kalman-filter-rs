@@ -1,5 +1,7 @@
 //! Builder pattern for Kalman filter construction
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 

@@ -1,5 +1,7 @@
 //! Builder for Ensemble Kalman Filter
 
+use crate::prelude::*;
+
 use crate::ensemble::EnsembleKalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 

@@ -1,6 +1,8 @@
 //! Core Kalman filter implementation
 #![allow(unused)]
 
+use crate::prelude::*;
+
 use crate::linalg::{
     all_finite, cholesky_in_place, cholesky_solve_rows, is_psd, mirror_upper,
     psd_to_working_precision, rel_tol, CholeskyError,

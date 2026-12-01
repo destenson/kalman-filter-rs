@@ -1,5 +1,7 @@
 //! Builder for Information Filter
 
+use crate::prelude::*;
+
 use crate::information::InformationFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 

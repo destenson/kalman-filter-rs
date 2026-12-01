@@ -1,5 +1,7 @@
 //! Sparse matrix operations for Information Filter
 
+use crate::prelude::*;
+
 use crate::information::{InformationFilter, InformationForm, InformationState};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::Zero;

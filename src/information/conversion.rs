@@ -1,5 +1,7 @@
 //! Conversion utilities between Kalman Filter and Information Filter forms
 
+use crate::prelude::*;
+
 use crate::filter::KalmanFilter;
 use crate::information::{InformationFilter, InformationForm, InformationState};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};

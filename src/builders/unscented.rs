@@ -1,5 +1,7 @@
 //! Builder for Unscented Kalman Filter
 
+use crate::prelude::*;
+
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use crate::unscented::{UKFParameters, UnscentedKalmanFilter};
 

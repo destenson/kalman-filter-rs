@@ -5,6 +5,8 @@
 //! statistics to approximate the covariance matrix.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
+use crate::prelude::*;
+
 use crate::linalg::all_finite;
 use crate::logging::{
     check_numerical_stability, format_matrix, format_state, log_filter_dimensions, state_norm,
