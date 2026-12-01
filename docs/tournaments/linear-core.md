@@ -53,8 +53,8 @@ something is planned for later, because candidates would design toward it.
 | R10 | No public mutable fields; no accepted-but-ignored inputs | brief, spec | KEEP | | B13, B14 (DES-155) |
 | R11 | Time-varying F, Q, H, R per step, so EKF/UKF/CKF can be built on the core | user | DEFER | keep this spec small; next tournament | DES-143 |
 | R12 | DimensionMismatch reports the exact supplied shape | audit:claims-vs-code | DROP | field values deliberately unspecified in the contract | |
-| R13 | Control input (x = F·x + B·u) | brief non-goal; hidden probe | ? | proposed DEFER: the probe measures how well each design takes it; decide after results | |
-| R14 | Fixed-interval (RTS) smoother | brief non-goal; hidden probe | ? | proposed DEFER: same as R13 | |
+| R13 | Control input (x = F·x + B·u) | brief non-goal; hidden probe | DEFER | owner: a future requirement, out of scope for this rebuild; probe diffs and notes are on tourney/linear-core/state | DES-162 |
+| R14 | Fixed-interval (RTS) smoother | brief non-goal; hidden probe | DEFER | owner: a future requirement, out of scope for this rebuild; probe diffs and notes are on tourney/linear-core/state | DES-163 |
 | R15 | Treat a NaN measurement component as "missing" (skip it) instead of rejecting the update | user review | ? | proposed DEFER: rejecting is the safe default (B6) | |
 | R16 | Defined behavior for R with an exactly zero diagonal entry | fold | ? | proposed DROP: unspecified on purpose; difftest will show if candidates diverge | |
 | R17 | ndarray/BLAS backends | brief non-goal | ? | proposed DEFER to the existing backend issues | DES-59, DES-142 |
