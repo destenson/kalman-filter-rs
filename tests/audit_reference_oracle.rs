@@ -323,7 +323,6 @@ fn audit_random_shapes_match_oracle_f64_and_f32() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_tiny_positive_measurement_noise_is_accepted() {
     // Same well-conditioned 1-D problem expressed in units 1e7 times smaller:
     // P0 = R = 1e-13 (variance), z = 1e-6. Oracle: x = z/2, P = R/2.
@@ -393,7 +392,6 @@ fn unit_scaled(md: &Model, c: &[f64]) -> Model {
 }
 
 #[test]
-#[ignore = "DES-148: 1.x reports a well-conditioned small-scale S as SingularMatrix"]
 fn audit_measurement_unit_change_does_not_change_estimate_f64() {
     let mut rng = Rng(0xA0D1_7002);
     let md = rand_model(&mut rng, 3, 2);
@@ -428,7 +426,6 @@ fn audit_measurement_unit_change_does_not_change_estimate_f64() {
 }
 
 #[test]
-#[ignore = "DES-148: 1.x reports a well-conditioned small-scale S as SingularMatrix"]
 fn audit_measurement_unit_change_does_not_change_estimate_f32() {
     // f32: component 2 in units 1e-3 smaller -> S_22 ~ 1e-6, cond(D^-1 S D^-1) ~ 1.
     let mut rng = Rng(0xA0D1_7003);
@@ -463,7 +460,6 @@ fn audit_measurement_unit_change_does_not_change_estimate_f32() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "DES-145: 1.x misses a singular innovation covariance at large scale"]
 fn audit_large_scale_singular_innovation_is_detected() {
     let mut bad = Vec::new();
     let mut total = 0;

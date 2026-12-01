@@ -306,7 +306,7 @@ fn test_kf_handles_high_dimensional_state() {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
+#[ignore = "1.x rejects R = 0 at construction; whether R = 0 is valid is undecided (ledger R16)"]
 fn test_singular_innovation_covariance_detected() {
     // Create a situation where innovation covariance becomes singular
     let mut kf = KalmanFilter::<f64>::try_new(

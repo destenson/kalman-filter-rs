@@ -23,7 +23,6 @@ fn v<T: Copy, A: AsRef<[T]>>(a: A) -> Vec<T> {
 /// in debug builds (in release it wraps to 0, the empty h/r pass the length
 /// checks, and validate_measurement_noise indexes R out of bounds).
 #[test]
-#[ignore = "DES-152: 1.x panics on zero or overflowing dimensions"]
 fn audit_huge_measurement_dim_overflow_returns_error_not_panic() {
     let m = usize::MAX / 2 + 1;
     let i2 = [1.0f64, 0.0, 0.0, 1.0];
@@ -62,7 +61,6 @@ fn audit_huge_measurement_dim_without_overflow_returns_error() {
 /// valid (PD) noise covariance, e.g. variances in km² of a µm-precise sensor.
 /// Reference: scalar closed form K = P/(P+R).
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_small_positive_measurement_noise_is_accepted_f64() {
     let (p0, r, z) = (3e-14f64, 1e-14f64, 2e-7f64);
     let mut kf =
@@ -87,7 +85,6 @@ fn audit_small_positive_measurement_noise_is_accepted_f64() {
 
 /// Same with a 2-D diagonal R where only one channel is very precise.
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_small_positive_measurement_noise_is_accepted_f32_and_multichannel() {
     let r32 = LinearKalmanFilter::<f32>::try_new(
         1,
@@ -120,7 +117,6 @@ fn audit_small_positive_measurement_noise_is_accepted_f32_and_multichannel() {
 /// Proposed: an update that returns Ok leaves state/covariance finite;
 /// otherwise Err (e.g. FilterDivergence) with state and covariance unchanged.
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn audit_update_overflowing_innovation_is_not_silently_accepted() {
     let mut kf =
         LinearKalmanFilter::<f32>::try_new(1, 1, &[-3e38], &[1.0], &[1.0], &[0.0], &[1.0], &[1.0])
@@ -145,7 +141,6 @@ fn audit_update_overflowing_innovation_is_not_silently_accepted() {
 /// The following update then returns Ok(()) with a NaN state (S = inf,
 /// inverted to 0, K = inf*0 = NaN): finite inputs, Ok results, NaN output.
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn audit_overflow_in_predict_does_not_lead_to_ok_nan_update() {
     let mut kf = LinearKalmanFilter::<f64>::try_new(
         1,
@@ -271,7 +266,6 @@ fn acceptable_posterior(x: &[f64], p: &[f64]) -> Result<(), String> {
 /// rejects S or yields a PSD posterior (asserted below), so the bar is met by
 /// a correct implementation.
 #[test]
-#[ignore = "DES-145: 1.x misses a singular innovation covariance at large scale"]
 fn audit_single_update_never_returns_ok_with_negative_variance() {
     let p0 = [1e30f64, 0.0, 0.0, 1e30];
     let h = [1.0, 1.0, 1.0, 1.0 + 1e-15];

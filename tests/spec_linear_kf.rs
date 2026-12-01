@@ -478,7 +478,6 @@ fn construction_rejects_wrong_length_inputs() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-152: 1.x panics on zero or overflowing dimensions"]
 fn spec_change_zero_dimensions_are_rejected_without_panic() {
     // m = 0 with a non-empty R: current code divides by m (src/filter.rs:135) and panics.
     let r = LinearKalmanFilter::<f64>::try_new(1, 0, &[0.0], &[1.0], &[1.0], &[0.1], &[], &[1.0]);
@@ -497,7 +496,6 @@ fn spec_change_zero_dimensions_are_rejected_without_panic() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-151: 1.x accepts asymmetric or indefinite P0, Q and R"]
 fn spec_change_rejects_asymmetric_initial_covariance() {
     let p0 = [1.0, 0.5, 0.0, 1.0];
     let r = LinearKalmanFilter::<f64>::try_new(2, 1, &X0, &p0, &F, &Q, &H, &R);
@@ -508,7 +506,6 @@ fn spec_change_rejects_asymmetric_initial_covariance() {
 }
 
 #[test]
-#[ignore = "DES-151: 1.x accepts asymmetric or indefinite P0, Q and R"]
 fn spec_change_rejects_indefinite_initial_covariance() {
     // Negative diagonal.
     let r = LinearKalmanFilter::<f64>::try_new(2, 1, &X0, &[-1.0, 0.0, 0.0, 1.0], &F, &Q, &H, &R);
@@ -529,7 +526,6 @@ fn spec_change_rejects_indefinite_initial_covariance() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-151: 1.x accepts asymmetric or indefinite P0, Q and R"]
 fn spec_change_rejects_invalid_process_noise() {
     for q in [
         [0.01, 0.005, 0.0, 0.01],
@@ -551,7 +547,6 @@ fn rejects_negative_measurement_noise() {
 }
 
 #[test]
-#[ignore = "DES-151: 1.x accepts asymmetric or indefinite P0, Q and R"]
 fn spec_change_rejects_asymmetric_or_indefinite_measurement_noise() {
     let h = [1.0, 0.0, 0.0, 1.0];
     for r_bad in [[1.0, 0.5, 0.0, 1.0], [1.0, 2.0, 2.0, 1.0]] {
@@ -583,7 +578,6 @@ fn accepts_singular_positive_semidefinite_matrices() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-150: 1.x accepts non-finite inputs and measurements"]
 fn spec_change_rejects_non_finite_construction_inputs() {
     let nan = f64::NAN;
     let inf = f64::INFINITY;
@@ -622,7 +616,6 @@ fn spec_change_rejects_non_finite_construction_inputs() {
 }
 
 #[test]
-#[ignore = "DES-150: 1.x accepts non-finite inputs and measurements"]
 fn spec_change_update_rejects_non_finite_measurement() {
     let mut kf = baseline();
     kf.predict().unwrap();
@@ -898,7 +891,6 @@ fn update_with_singular_innovation_covariance_fails_atomically() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-148: 1.x reports a well-conditioned small-scale S as SingularMatrix"]
 fn spec_change_small_scale_update_is_not_reported_singular() {
     // A perfectly conditioned 1-D problem whose variances are small in the
     // chosen units. Current code inverts S with an absolute pivot threshold
@@ -1008,7 +1000,6 @@ psd_run!(psd_run_f32, f32, |a: &[f64]| to_f32(a), |a: &[f32]| to_f64(
 ));
 
 #[test]
-#[ignore = "DES-147: 1.x covariance loses symmetry or PSD on ill-conditioned models"]
 fn spec_change_covariance_stays_psd_ill_conditioned_f64() {
     let (n, m, p0, f, q, h) = model_a();
     psd_run_f64(
@@ -1038,7 +1029,6 @@ fn spec_change_covariance_stays_psd_ill_conditioned_f64() {
 }
 
 #[test]
-#[ignore = "DES-147: 1.x covariance loses symmetry or PSD on ill-conditioned models"]
 fn spec_change_covariance_stays_psd_ill_conditioned_f32() {
     let (n, m, p0, f, q, h) = model_a();
     psd_run_f32(
@@ -1148,7 +1138,6 @@ fn scaled_random_walk(s: f64) -> Result<(f64, f64), String> {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn spec_change_noise_covariance_validation_is_scale_invariant() {
     // The same model in different units is equally valid and gives the same
     // result in scaled units. Today validate_measurement_noise rejects any
@@ -1207,7 +1196,6 @@ fn spec_change_noise_covariance_validation_is_scale_invariant() {
 // ===========================================================================
 
 #[test]
-#[ignore = "DES-152: 1.x panics on zero or overflowing dimensions"]
 fn spec_change_overflowing_dimensions_are_rejected_without_panic() {
     use std::panic::{catch_unwind, AssertUnwindSafe};
     // n = 2 and a huge m: the length check `m * n` (src/filter.rs:127)
@@ -1265,7 +1253,6 @@ fn assert_finite_or_unchanged(
 }
 
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn spec_change_predict_never_commits_non_finite_estimate() {
     // F x overflows: x0 = 1e200, F = 1e200 (all inputs finite and valid).
     let mut kf = LinearKalmanFilter::<f64>::try_new(
@@ -1320,7 +1307,6 @@ fn spec_change_predict_never_commits_non_finite_estimate() {
 }
 
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn spec_change_update_never_commits_non_finite_estimate() {
     // Finite x0 and z whose difference overflows: y = z - H x = +inf
     // (src/filter.rs:266-270, :315-317; nothing is checked before committing).
@@ -1375,7 +1361,6 @@ fn ref_cholesky_is_singular(s: &[f64], m: usize) -> bool {
 }
 
 #[test]
-#[ignore = "DES-145: 1.x misses a singular innovation covariance at large scale"]
 fn spec_change_large_scale_singular_innovation_is_detected() {
     // n = 1, m = 2, H = h, R = scale·h hᵀ (rank-1 PSD, valid per B5), P0 = scale:
     // S = 2·scale·h hᵀ has rank 1 at every scale, and z = [0, 1] has a component
@@ -1482,7 +1467,6 @@ fn joseph_cholesky_ref_2x2(
 }
 
 #[test]
-#[ignore = "DES-145: 1.x misses a singular innovation covariance at large scale"]
 fn spec_change_successful_update_never_yields_indefinite_covariance() {
     // P0 = 1e30·I (huge but finite prior), R = I, two nearly collinear sensors
     // H = [[1,1],[1,1+1e-15]]. All inputs are valid under B2-B6. Today one
@@ -1552,7 +1536,6 @@ fn rel_err(a: &[f64], b: &[f64]) -> f64 {
 }
 
 #[test]
-#[ignore = "DES-148: 1.x reports a well-conditioned small-scale S as SingularMatrix"]
 fn spec_change_measurement_unit_change_does_not_change_estimate() {
     // z_i -> c_i z_i, H_i -> c_i H_i, R -> D R D leaves the exact posterior
     // unchanged. Today the absolute pivot test (src/matrix/naive.rs:147)

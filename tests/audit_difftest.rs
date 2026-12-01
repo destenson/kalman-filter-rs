@@ -32,7 +32,6 @@ fn run(s: f64) -> Result<(f64, f64), String> {
 /// result in scaled units. Today, P0/R diagonals below an absolute 1e-12
 /// (src/validation.rs:6, used at :26 and :59) are rejected as invalid.
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_validation_is_scale_invariant() {
     let unit = run(1.0).expect("unit-scale model must be accepted");
     for s in [1e-7, 1e-4, 1e4, 1e7] {

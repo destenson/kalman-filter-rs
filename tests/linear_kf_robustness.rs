@@ -73,7 +73,6 @@ fn min_max_eig(a: &[f64], n: usize) -> (f64, f64) {
 macro_rules! robustness {
     ($name:ident, $t:ty, $tol:expr) => {
         #[test]
-        #[ignore = "DES-147: 1.x covariance loses symmetry or PSD on ill-conditioned models"]
         fn $name() {
             let mut rng = Rng(0xC0FF_EE00 ^ ($tol as f64).to_bits());
             let c = |v: &[f64]| v.iter().map(|&x| x as $t).collect::<Vec<$t>>();

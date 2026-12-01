@@ -82,7 +82,6 @@ fn test_kf_extreme_measurement_noise_ratio() {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn test_kf_perfect_measurements() {
     // When measurements have zero noise (theoretically), covariance should collapse
     // x0 = 5, P0 = 10, F = 1, Q = 0, H = 1, R nearly zero

@@ -1262,7 +1262,6 @@ fn test_zero_process_noise_with_model_error_causes_overconfidence() {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn test_near_singular_innovation_covariance_uses_regularization() {
     // Real scenario: R and H*P*H' cancel out, making S singular
     // This tests that we don't crash when inverting S

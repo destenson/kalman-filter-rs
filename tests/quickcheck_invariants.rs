@@ -82,7 +82,6 @@ impl Arbitrary for StableDynamicsMatrix {
 
 // Property: Covariance remains positive semi-definite
 #[quickcheck]
-#[ignore = "DES-147: 1.x covariance loses symmetry or PSD on ill-conditioned models"]
 fn prop_covariance_positive_semidefinite(
     initial_p: PositiveDefiniteMatrix,
     dynamics: StableDynamicsMatrix,

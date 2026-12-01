@@ -30,7 +30,6 @@ fn v<T: Copy, A: AsRef<[T]>>(a: A) -> Vec<T> {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_small_but_positive_definite_measurement_noise_is_accepted_f64() {
     // P0 = 1 so that S = 1 + 1e-14 is perfectly conditioned: this isolates the
     // construction check from the (already known) B10 inversion threshold.
@@ -55,7 +54,6 @@ fn audit_small_but_positive_definite_measurement_noise_is_accepted_f64() {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_small_but_positive_definite_measurement_noise_is_accepted_f32() {
     // f32 represents 1e-13 with full precision (min normal ~1.2e-38).
     let r = 1e-13f32;
@@ -68,7 +66,6 @@ fn audit_small_but_positive_definite_measurement_noise_is_accepted_f32() {
 }
 
 #[test]
-#[ignore = "DES-149: 1.x rejects valid R (and P0) entries below 1e-12, including R = 0"]
 fn audit_noise_validation_verdict_is_unit_invariant() {
     // Same physical model expressed in metres and in kilometres (all variances
     // scale by 1e-6). Validity of a covariance cannot depend on the unit.
@@ -109,7 +106,6 @@ fn audit_noise_validation_verdict_is_unit_invariant() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "DES-152: 1.x panics on zero or overflowing dimensions"]
 fn audit_overflowing_dimensions_return_error_not_panic() {
     let x0 = [0.0, 1.0];
     let p0 = [1.0, 0.0, 0.0, 1.0];
@@ -191,7 +187,6 @@ fn reference_is_singular(scale: f64) -> bool {
 }
 
 #[test]
-#[ignore = "DES-145: 1.x misses a singular innovation covariance at large scale"]
 fn audit_singular_innovation_covariance_detected_at_any_scale() {
     for scale in [1.0, 1e3, 1e6, 1e9, 1e12] {
         assert!(reference_is_singular(scale));
@@ -230,7 +225,6 @@ fn all_finite(a: &[f64]) -> bool {
 }
 
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn audit_predict_overflow_is_not_silently_accepted() {
     // x0 = 1e200, F = 1e200: F x overflows to +inf.
     let mut kf = LinearKalmanFilter::<f64>::try_new(
@@ -258,7 +252,6 @@ fn audit_predict_overflow_is_not_silently_accepted() {
 }
 
 #[test]
-#[ignore = "DES-146: 1.x predict/update return Ok after committing inf or NaN"]
 fn audit_update_overflow_is_not_silently_accepted() {
     // Finite x0 and finite z whose difference overflows: y = z - Hx = +inf.
     let mut kf =
@@ -292,7 +285,6 @@ fn audit_update_overflow_is_not_silently_accepted() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "DES-164: 1.x DimensionMismatch reports a truncated actual shape"]
 fn audit_dimension_mismatch_reports_supplied_size_truthfully() {
     let x0 = [0.0, 1.0];
     let f = [1.0, 0.1, 0.0, 1.0];
