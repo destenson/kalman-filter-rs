@@ -1,5 +1,6 @@
 //! Steps that can't return an error in 1.x skip a non-finite result instead
-//! of committing it, and the particle filter ignores a NaN likelihood.
+//! of committing it, the particle filter ignores a NaN likelihood, and EnKF
+//! inflation keeps the forecast mean.
 #![allow(deprecated)]
 
 use kalman_filters::{EnsembleKalmanFilter, ExtendedKalmanFilter, NonlinearSystem, ParticleFilter};
@@ -89,4 +90,43 @@ fn particle_update_with_zero_likelihood_everywhere_gives_uniform_weights() {
     pf.update(&[0.0], |_, _| 0.0).unwrap();
     let w = 1.0 / pf.particles.len() as f64;
     assert!(pf.particles.iter().all(|p| (p.weight - w).abs() < 1e-12));
+}
+
+/// A 1-D model that translates every member by +100.
+struct Shift;
+
+impl NonlinearSystem<f64> for Shift {
+    fn state_transition(&self, state: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
+        vec![state[0] + 100.0]
+    }
+    fn measurement(&self, state: &[f64]) -> Vec<f64> {
+        state.to_vec()
+    }
+    fn state_jacobian(&self, _: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
+        vec![1.0]
+    }
+    fn measurement_jacobian(&self, _: &[f64]) -> Vec<f64> {
+        vec![1.0]
+    }
+    fn state_dim(&self) -> usize {
+        1
+    }
+    fn measurement_dim(&self) -> usize {
+        1
+    }
+}
+
+/// DES-170: inflation widens the spread around the forecast mean and does
+/// not move the mean.
+#[test]
+fn enkf_inflation_keeps_the_forecast_mean() {
+    let mut enkf =
+        EnsembleKalmanFilter::new(Shift, vec![0.0], vec![1.0], 32, vec![0.1], vec![0.1], 1.0)
+            .unwrap();
+    enkf.set_inflation(1.5);
+    let before = enkf.compute_statistics();
+    enkf.forecast();
+    let after = enkf.compute_statistics();
+    assert!((after.mean[0] - (before.mean[0] + 100.0)).abs() < 1e-9);
+    assert!((after.spread[0] - 1.5 * before.spread[0]).abs() < 1e-9);
 }

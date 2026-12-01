@@ -306,11 +306,14 @@ where
                 "EnKF forecast: Applying multiplicative inflation factor={:.4}",
                 KalmanScalar::to_f64(&self.inflation_factor)
             );
-            let stats = self.compute_statistics();
+            // Inflate around the forecast mean, not the pre-forecast one, so
+            // inflation widens the spread without shifting the ensemble (DES-170).
+            let m_t = T::from(m).unwrap();
             for i in 0..n {
-                for j in 0..m {
-                    let anomaly = new_ensemble[i * m + j] - stats.mean[i];
-                    new_ensemble[i * m + j] = stats.mean[i] + self.inflation_factor * anomaly;
+                let row = &mut new_ensemble[i * m..(i + 1) * m];
+                let mean = row.iter().fold(T::zero(), |acc, &v| acc + v) / m_t;
+                for v in row.iter_mut() {
+                    *v = mean + self.inflation_factor * (*v - mean);
                 }
             }
         }
