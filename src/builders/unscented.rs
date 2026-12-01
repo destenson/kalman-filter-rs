@@ -2,7 +2,6 @@
 
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use crate::unscented::{UKFParameters, UnscentedKalmanFilter};
-use log::{debug, error, info};
 
 /// Builder for constructing Unscented Kalman Filters
 ///

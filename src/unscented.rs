@@ -55,7 +55,6 @@ use crate::logging::{
     log_filter_dimensions, state_norm,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
 
 /// UKF scaling parameters for sigma point generation

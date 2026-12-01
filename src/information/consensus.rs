@@ -2,7 +2,6 @@
 
 use crate::information::InformationState;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, info, trace, warn};
 use num_traits::Zero;
 use std::collections::HashMap;
 
@@ -176,7 +175,7 @@ impl<T: KalmanScalar> ConsensusAlgorithm<T> for AverageConsensus<T> {
             KalmanScalar::to_f64(&self.max_change)
         );
 
-        if log::log_enabled!(log::Level::Trace) {
+        if log_enabled!(Trace) {
             trace!(
                 "Consensus states after iteration {}: {} nodes updated",
                 self.iterations,

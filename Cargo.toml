@@ -14,7 +14,7 @@ exclude = ["/.github/", "/tarpaulin-report.html"]
 
 
 [features]
-default = ["std"]
+default = ["std", "log"]
 std = ["rand_distr/std","adskalman?/std"]
 alloc = ["rand_distr/alloc"]
 nalgebra = ["dep:nalgebra"]
@@ -25,6 +25,7 @@ adskalman = ["dep:adskalman"]
 legacy = []
 tracing-subscriber = ["dep:tracing-subscriber"]
 prometheus-metrics = ["dep:prometheus-client"]
+log = ["dep:log"]
 
 
 [dependencies]
@@ -37,12 +38,13 @@ opencv = { version = "0.95.1", optional = true }
 rayon = { version = "1.7", optional = true }
 serde = { version = "1.0", features = ["derive"], optional = true }
 adskalman = { version = "0.17.0", optional = true }
-log = "0.4.28"
+log = { version = "0.4.28", optional = true }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"], optional = true }
 prometheus-client = { version = "0.24.0", optional = true }
 
 
 [dev-dependencies]
+log = "0.4.28"
 criterion = "0.7.0"
 env_logger = "0.11"
 quickcheck = "1.0"

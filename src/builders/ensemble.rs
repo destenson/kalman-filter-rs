@@ -2,7 +2,6 @@
 
 use crate::ensemble::EnsembleKalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use log::{debug, error, info};
 
 /// Builder for constructing Ensemble Kalman Filters
 ///

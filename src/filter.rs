@@ -11,7 +11,6 @@ use crate::logging::{
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use crate::validation::{regularize_matrix, validate_covariance, validate_measurement_noise};
-use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
 
 #[cfg(feature = "nalgebra")]
@@ -182,7 +181,7 @@ where
             format_state(&initial_state, "initial_state")
         );
 
-        if log::log_enabled!(log::Level::Trace) {
+        if log_enabled!(Trace) {
             trace!(
                 "Initial covariance: {}",
                 format_matrix(&initial_covariance, n, n, "P0")
@@ -214,7 +213,7 @@ where
         #[cfg(feature = "prometheus-metrics")]
         let _timer = crate::metrics::MetricsTimer::start();
 
-        if log::log_enabled!(log::Level::Trace) {
+        if log_enabled!(Trace) {
             trace!("Before predict: {}", format_state(&self.x, "x"));
         }
 

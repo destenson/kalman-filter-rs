@@ -2,7 +2,6 @@
 
 use crate::particle::{ParticleFilter, ResamplingStrategy};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, error, info};
 
 /// Builder for constructing Particle Filters
 ///

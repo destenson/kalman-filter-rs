@@ -225,7 +225,7 @@ pub fn init() {
     });
 
     // Registry is now initialized
-    log::debug!("Kalman filter metrics initialized");
+    debug!("Kalman filter metrics initialized");
 }
 
 /// Get the global metrics registry

@@ -2,7 +2,6 @@
 
 use crate::scented::CubatureKalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use log::{debug, error, info};
 
 /// Builder for constructing Cubature Kalman Filters
 ///

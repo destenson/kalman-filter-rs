@@ -64,7 +64,6 @@ use crate::logging::{
     log_filter_dimensions, state_norm,
 };
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
 
 /// Extended Kalman Filter for nonlinear state estimation
@@ -237,7 +236,7 @@ where
                 .state_jacobian(&self.x, self.control.as_deref(), self.dt),
         };
 
-        if log::log_enabled!(log::Level::Trace) {
+        if log_enabled!(Trace) {
             trace!("EKF state Jacobian: {}", format_matrix(&F, n, n, "F"));
         }
 

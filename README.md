@@ -142,6 +142,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
+| `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
 | `legacy` | Legacy `KalmanFilter` API compatibility layer (see the `legacy` example) |

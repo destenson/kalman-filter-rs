@@ -3,7 +3,6 @@
 use crate::filter::KalmanFilter;
 use crate::information::{InformationFilter, InformationForm, InformationState};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, info, trace, warn};
 use num_traits::Zero;
 
 /// Convert Kalman Filter to Information Filter

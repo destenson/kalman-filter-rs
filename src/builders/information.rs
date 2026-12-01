@@ -2,7 +2,6 @@
 
 use crate::information::InformationFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, error, info};
 
 /// Builder for constructing Information Filters
 ///

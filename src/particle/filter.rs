@@ -7,7 +7,6 @@
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
 use rand::distributions::{Distribution, Uniform};
 use rand::{thread_rng, Rng};

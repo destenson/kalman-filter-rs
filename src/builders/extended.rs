@@ -3,7 +3,6 @@
 use crate::extended::ExtendedKalmanFilter;
 use crate::logging::{check_numerical_stability, log_filter_dimensions};
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use log::{debug, error, info};
 
 /// Builder for constructing Extended Kalman Filters
 ///

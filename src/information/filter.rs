@@ -9,7 +9,6 @@ use crate::logging::{
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use approx::assert_relative_eq;
-use log::{debug, error, info, trace, warn};
 use num_traits::{One, Zero};
 
 /// Information state representation

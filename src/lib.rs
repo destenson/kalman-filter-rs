@@ -43,6 +43,9 @@
 
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
+#[macro_use]
+mod macros;
+
 pub mod builder;
 pub mod builders;
 pub mod ensemble;

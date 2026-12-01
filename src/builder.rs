@@ -2,7 +2,6 @@
 
 use crate::filter::KalmanFilter;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use log::{debug, error, info, warn};
 
 /// Builder for constructing Kalman filters
 ///

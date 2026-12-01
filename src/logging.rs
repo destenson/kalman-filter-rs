@@ -210,17 +210,14 @@ impl<T: KalmanScalar> fmt::Display for InnovationFormatter<'_, T> {
 /// Log filter dimensions for initialization
 pub fn log_filter_dimensions(state_dim: usize, measurement_dim: usize, control_dim: Option<usize>) {
     if let Some(control) = control_dim {
-        log::debug!(
+        debug!(
             "Initializing Kalman filter: state_dim={}, measurement_dim={}, control_dim={}",
-            state_dim,
-            measurement_dim,
-            control
+            state_dim, measurement_dim, control
         );
     } else {
-        log::debug!(
+        debug!(
             "Initializing Kalman filter: state_dim={}, measurement_dim={}",
-            state_dim,
-            measurement_dim
+            state_dim, measurement_dim
         );
     }
 }
@@ -230,15 +227,15 @@ pub fn check_numerical_stability<T: KalmanScalar>(covariance: &[T], size: usize,
     const EPSILON: f64 = 1e-10;
 
     if is_near_singular(covariance, size, EPSILON) {
-        log::warn!(
+        warn!(
             "{}: Covariance matrix may be near-singular (condition number > {:.2e})",
             context,
             1.0 / EPSILON
         );
 
-        if log::log_enabled!(log::Level::Debug) {
+        if log_enabled!(Debug) {
             if let Some(det) = small_determinant(covariance, size) {
-                log::debug!("{}: Determinant = {:.6e}", context, det);
+                debug!("{}: Determinant = {:.6e}", context, det);
             }
         }
     }
