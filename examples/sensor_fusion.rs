@@ -14,7 +14,8 @@ use rand::Rng;
 use rand_distr::{Distribution, Normal};
 
 #[cfg(not(feature = "nalgebra"))]
-use kalman_filters::{KalmanFilter, KalmanFilterBuilder};
+use kalman_filters::filter::KalmanFilter;
+use kalman_filters::KalmanFilterBuilder;
 
 #[cfg(feature = "nalgebra")]
 use kalman_filters::StaticKalmanFilter;
