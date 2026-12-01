@@ -205,7 +205,7 @@ where
         }
 
         // Never commit non-finite particles. `predict` cannot return an error
-        // in 1.x, so the step is skipped and a warning is logged.
+        // in 1.x, so the step is skipped and an error is logged.
         if !new_states.iter().all(|s| all_finite(s)) {
             error!("Particle Filter predict produced a non-finite particle state; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
@@ -252,10 +252,7 @@ where
             .iter()
             .map(|p| likelihood_fn(&p.state, measurement))
             .collect();
-        if likelihoods
-            .iter()
-            .any(|l| l.is_nan() || *l == T::infinity())
-        {
+        if likelihoods.iter().any(|l| !l.is_finite()) {
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("pf", "divergence");
             return Err(KalmanError::FilterDivergence(
@@ -264,34 +261,18 @@ where
             ));
         }
         if likelihoods.iter().all(|l| *l <= T::zero()) {
+            // Reset explicitly: the log-sum-exp in normalize_with_likelihoods cannot normalize when
+            // every log weight is the same huge negative sentinel, and would
+            // leave each weight at 1 instead of 1/N.
             warn!("Particle Filter update: every particle has zero likelihood for this measurement; weights reset to uniform");
-        }
-
-        // Update weights based on measurement likelihood
-        let mut max_log_weight = T::from(-1e308).unwrap();
-
-        for (particle, &likelihood) in self.particles.iter_mut().zip(&likelihoods) {
-            if likelihood <= T::zero() {
-                particle.log_weight = T::from(-1e308).unwrap();
-            } else {
-                particle.log_weight = particle.log_weight + likelihood.ln();
+            let uniform = T::one() / T::from(self.particles.len()).unwrap();
+            let log_uniform = uniform.ln();
+            for particle in &mut self.particles {
+                particle.weight = uniform;
+                particle.log_weight = log_uniform;
             }
-
-            if particle.log_weight > max_log_weight {
-                max_log_weight = particle.log_weight;
-            }
-        }
-
-        // Normalize weights using log-sum-exp trick for numerical stability
-        let mut log_sum = T::zero();
-        for particle in &self.particles {
-            log_sum = log_sum + (particle.log_weight - max_log_weight).exp();
-        }
-        log_sum = max_log_weight + log_sum.ln();
-
-        // Convert back to regular weights
-        for particle in &mut self.particles {
-            particle.weight = (particle.log_weight - log_sum).exp();
+        } else {
+            self.normalize_with_likelihoods(&likelihoods);
         }
 
         // Check for particle degeneracy and resample if needed
@@ -323,6 +304,37 @@ where
         }
 
         Ok(())
+    }
+
+    /// Multiply each particle's weight by its likelihood and renormalize, in
+    /// log space. At least one likelihood must be positive.
+    fn normalize_with_likelihoods(&mut self, likelihoods: &[T]) {
+        // Update weights based on measurement likelihood
+        let mut max_log_weight = T::from(-1e308).unwrap();
+
+        for (particle, &likelihood) in self.particles.iter_mut().zip(likelihoods) {
+            if likelihood <= T::zero() {
+                particle.log_weight = T::from(-1e308).unwrap();
+            } else {
+                particle.log_weight = particle.log_weight + likelihood.ln();
+            }
+
+            if particle.log_weight > max_log_weight {
+                max_log_weight = particle.log_weight;
+            }
+        }
+
+        // Normalize weights using log-sum-exp trick for numerical stability
+        let mut log_sum = T::zero();
+        for particle in &self.particles {
+            log_sum = log_sum + (particle.log_weight - max_log_weight).exp();
+        }
+        log_sum = max_log_weight + log_sum.ln();
+
+        // Convert back to regular weights
+        for particle in &mut self.particles {
+            particle.weight = (particle.log_weight - log_sum).exp();
+        }
     }
 
     /// Compute effective sample size (ESS)

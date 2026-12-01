@@ -134,3 +134,69 @@ fn enkf_inflation_keeps_the_forecast_mean() {
     assert!((after.mean[0] - (before.mean[0] + 100.0)).abs() < 1e-9);
     assert!((after.spread[0] - 1.5 * before.spread[0]).abs() < 1e-9);
 }
+
+#[test]
+fn particle_update_rejects_a_negative_infinite_likelihood() {
+    let mut pf = particle_filter();
+    let before: Vec<f64> = pf.particles.iter().map(|p| p.weight).collect();
+    let err = pf.update(&[0.0], |_, _| f64::NEG_INFINITY).unwrap_err();
+    assert!(matches!(
+        err,
+        kalman_filters::KalmanError::FilterDivergence(_)
+    ));
+    let after: Vec<f64> = pf.particles.iter().map(|p| p.weight).collect();
+    assert_eq!(after, before);
+}
+
+/// Without resampling, an all-zero likelihood still leaves weights that sum
+/// to one (each 1/N), not N weights of 1.
+#[test]
+fn particle_update_with_zero_likelihood_and_no_resampling_normalizes() {
+    let mut pf = particle_filter();
+    pf.ess_threshold = 0.0;
+    pf.update(&[0.0], |_, _| 0.0).unwrap();
+    let n = pf.particles.len() as f64;
+    let sum: f64 = pf.particles.iter().map(|p| p.weight).sum();
+    assert!((sum - 1.0).abs() < 1e-12, "weights sum to {sum}");
+    assert!(pf
+        .particles
+        .iter()
+        .all(|p| (p.weight - 1.0 / n).abs() < 1e-12));
+}
+
+/// A model that maps every member to the same huge but finite value.
+struct Huge;
+
+impl NonlinearSystem<f64> for Huge {
+    fn state_transition(&self, _: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
+        vec![1e308]
+    }
+    fn measurement(&self, state: &[f64]) -> Vec<f64> {
+        state.to_vec()
+    }
+    fn state_jacobian(&self, _: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
+        vec![1.0]
+    }
+    fn measurement_jacobian(&self, _: &[f64]) -> Vec<f64> {
+        vec![1.0]
+    }
+    fn state_dim(&self) -> usize {
+        1
+    }
+    fn measurement_dim(&self) -> usize {
+        1
+    }
+}
+
+/// Inflation's mean must not overflow for large finite members, or the
+/// whole forecast would be skipped as non-finite.
+#[test]
+#[ignore = "DES-173: the inflation mean sums members before dividing and overflows for huge finite values"]
+fn enkf_inflation_handles_large_finite_members() {
+    let mut enkf =
+        EnsembleKalmanFilter::new(Huge, vec![0.0], vec![1.0], 8, vec![0.1], vec![0.1], 1.0)
+            .unwrap();
+    enkf.set_inflation(1.05);
+    enkf.forecast();
+    assert!(enkf.ensemble.iter().all(|&v| v == 1e308));
+}
