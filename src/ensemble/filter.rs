@@ -321,7 +321,7 @@ where
         // Never commit a non-finite ensemble. `forecast` cannot return an
         // error in 1.x, so the step is skipped and a warning is logged.
         if !all_finite(&new_ensemble) {
-            warn!("EnKF forecast produced a non-finite ensemble; the step was not applied");
+            error!("EnKF forecast produced a non-finite ensemble; the step was not applied");
             return;
         }
 

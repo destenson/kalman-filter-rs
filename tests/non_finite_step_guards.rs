@@ -1,5 +1,5 @@
 //! Steps that can't return an error in 1.x skip a non-finite result instead
-//! of committing it, the particle filter ignores a NaN likelihood, and EnKF
+//! of committing it, the particle filter rejects a NaN likelihood, and EnKF
 //! inflation keeps the forecast mean.
 #![allow(deprecated)]
 
@@ -75,10 +75,14 @@ fn particle_predict_skips_a_non_finite_state() {
 }
 
 #[test]
-fn particle_update_ignores_a_nan_likelihood() {
+fn particle_update_rejects_a_nan_likelihood() {
     let mut pf = particle_filter();
     let before: Vec<f64> = pf.particles.iter().map(|p| p.weight).collect();
-    pf.update(&[0.0], |_, _| f64::NAN).unwrap();
+    let err = pf.update(&[0.0], |_, _| f64::NAN).unwrap_err();
+    assert!(matches!(
+        err,
+        kalman_filters::KalmanError::FilterDivergence(_)
+    ));
     let after: Vec<f64> = pf.particles.iter().map(|p| p.weight).collect();
     assert_eq!(after, before);
     assert!(after.iter().all(|w| w.is_finite()));

@@ -207,7 +207,7 @@ where
         // Never commit non-finite particles. `predict` cannot return an error
         // in 1.x, so the step is skipped and a warning is logged.
         if !new_states.iter().all(|s| all_finite(s)) {
-            warn!("Particle Filter predict produced a non-finite particle state; the step was not applied");
+            error!("Particle Filter predict produced a non-finite particle state; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("pf", "divergence");
             return;
@@ -256,10 +256,12 @@ where
             .iter()
             .any(|l| l.is_nan() || *l == T::infinity())
         {
-            warn!("Particle Filter update: likelihood function returned NaN or infinity; the update was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("pf", "divergence");
-            return Ok(());
+            return Err(KalmanError::FilterDivergence(
+                "likelihood function returned NaN or infinity; the update was not applied"
+                    .to_string(),
+            ));
         }
         if likelihoods.iter().all(|l| *l <= T::zero()) {
             warn!("Particle Filter update: every particle has zero likelihood for this measurement; weights reset to uniform");

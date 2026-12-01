@@ -242,7 +242,7 @@ The library is optimized for:
 - **Numerical stability**: Joseph-form update and exact covariance symmetry in `KalmanFilter`, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
 
-The Joseph-form update applies to the dynamic-dimension `KalmanFilter`. `StaticKalmanFilter`, the Extended Kalman Filter and the Information Filter still use the simple `P = (I - KH)P` form. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same, logging a warning. The Particle Filter's `update` ignores a NaN or infinite likelihood with a warning, and warns when every particle has zero likelihood. No parallelism is implemented yet (see the `parallel` feature above).
+The Joseph-form update applies to the dynamic-dimension `KalmanFilter`. `StaticKalmanFilter`, the Extended Kalman Filter and the Information Filter still use the simple `P = (I - KH)P` form. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). No parallelism is implemented yet (see the `parallel` feature above).
 
 ## Examples
 

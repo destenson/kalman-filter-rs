@@ -264,7 +264,7 @@ where
         // Never commit a non-finite estimate. `predict` cannot return an
         // error in 1.x, so the step is skipped and a warning is logged.
         if !all_finite(&new_x) || !all_finite(&new_p) {
-            warn!(
+            error!(
                 "EKF predict produced a non-finite state or covariance; the step was not applied"
             );
             #[cfg(feature = "prometheus-metrics")]
