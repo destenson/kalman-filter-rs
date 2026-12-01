@@ -58,6 +58,7 @@
 #![allow(unused)]
 
 use crate::filter::KalmanFilter;
+use crate::linalg::all_finite;
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
     log_filter_dimensions, state_norm,
@@ -240,8 +241,6 @@ where
             trace!("EKF state Jacobian: {}", format_matrix(&F, n, n, "F"));
         }
 
-        self.x = new_x;
-
         // P = F * P * F^T + Q
         // First compute F * P
         let mut fp = vec![T::zero(); n * n];
@@ -263,11 +262,23 @@ where
             }
         }
 
+        // Never commit a non-finite estimate. `predict` cannot return an
+        // error in 1.x, so the step is skipped and a warning is logged.
+        if !all_finite(&new_x) || !all_finite(&new_p) {
+            warn!(
+                "EKF predict produced a non-finite state or covariance; the step was not applied"
+            );
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("ekf", "divergence");
+            return;
+        }
+
         #[cfg(feature = "prometheus-metrics")]
         let trace_val = (0..n)
             .map(|i| new_p[i * n + i])
             .fold(T::zero(), |a, b| a + b);
 
+        self.x = new_x;
         self.P = new_p;
 
         debug!(

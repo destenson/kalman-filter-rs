@@ -5,6 +5,7 @@
 //! statistics to approximate the covariance matrix.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
+use crate::linalg::all_finite;
 use crate::logging::{
     check_numerical_stability, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
@@ -313,6 +314,13 @@ where
                     new_ensemble[i * m + j] = stats.mean[i] + self.inflation_factor * anomaly;
                 }
             }
+        }
+
+        // Never commit a non-finite ensemble. `forecast` cannot return an
+        // error in 1.x, so the step is skipped and a warning is logged.
+        if !all_finite(&new_ensemble) {
+            warn!("EnKF forecast produced a non-finite ensemble; the step was not applied");
+            return;
         }
 
         self.ensemble = new_ensemble;

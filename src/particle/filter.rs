@@ -4,6 +4,7 @@
 //! non-Gaussian systems using weighted particle samples.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
+use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use log::{debug, error, info, trace, warn};
@@ -186,8 +187,9 @@ where
         );
 
         let mut rng = thread_rng();
+        let mut new_states = Vec::with_capacity(self.particles.len());
 
-        for particle in &mut self.particles {
+        for particle in &self.particles {
             // Apply motion model
             let mut new_state = motion_model(&particle.state, self.dt);
 
@@ -200,6 +202,19 @@ where
                 }
             }
 
+            new_states.push(new_state);
+        }
+
+        // Never commit non-finite particles. `predict` cannot return an error
+        // in 1.x, so the step is skipped and a warning is logged.
+        if !new_states.iter().all(|s| all_finite(s)) {
+            warn!("Particle Filter predict produced a non-finite particle state; the step was not applied");
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("pf", "divergence");
+            return;
+        }
+
+        for (particle, new_state) in self.particles.iter_mut().zip(new_states) {
             particle.state = new_state;
         }
 
@@ -231,13 +246,30 @@ where
             format_state(measurement, "measurement")
         );
 
+        // Compute every likelihood before touching the weights, so a NaN or
+        // infinite likelihood can't corrupt them.
+        let likelihoods: Vec<T> = self
+            .particles
+            .iter()
+            .map(|p| likelihood_fn(&p.state, measurement))
+            .collect();
+        if likelihoods
+            .iter()
+            .any(|l| l.is_nan() || *l == T::infinity())
+        {
+            warn!("Particle Filter update: likelihood function returned NaN or infinity; the update was not applied");
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("pf", "divergence");
+            return Ok(());
+        }
+        if likelihoods.iter().all(|l| *l <= T::zero()) {
+            warn!("Particle Filter update: every particle has zero likelihood for this measurement; weights reset to uniform");
+        }
+
         // Update weights based on measurement likelihood
         let mut max_log_weight = T::from(-1e308).unwrap();
 
-        for particle in &mut self.particles {
-            // Compute likelihood
-            let likelihood = likelihood_fn(&particle.state, measurement);
-
+        for (particle, &likelihood) in self.particles.iter_mut().zip(&likelihoods) {
             if likelihood <= T::zero() {
                 particle.log_weight = T::from(-1e308).unwrap();
             } else {
