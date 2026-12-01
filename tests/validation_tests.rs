@@ -74,7 +74,8 @@ fn test_kf_handles_very_small_covariance() {
     // Very small but valid covariance should work
     // P0 very small but > MIN_CONDITION_NUMBER
     let mut kf =
-        KalmanFilter::<f64>::try_new(1, 1, &[0.0], &[1e-10], &[1.0], &[1e-12], &[1.0], &[1e-10]).unwrap();
+        KalmanFilter::<f64>::try_new(1, 1, &[0.0], &[1e-10], &[1.0], &[1e-12], &[1.0], &[1e-10])
+            .unwrap();
 
     kf.predict().unwrap();
     let result = kf.update(&[1.0]);
@@ -83,8 +84,8 @@ fn test_kf_handles_very_small_covariance() {
 
 // Old behaviour: R = 0 is a valid (singular) PSD noise covariance; SPEC.md B5 leaves a
 // zero diagonal unspecified, and the new filter accepts it (S = H P Hᵀ > 0 here).
-#[cfg(any())]
 #[test]
+#[ignore = "R = 0 is PSD; SPEC.md B5 leaves a zero R diagonal unspecified (ledger R16, undecided)"]
 fn test_kf_measurement_noise_must_be_positive() {
     // Zero measurement noise should be rejected
     let result = KalmanFilter::<f64>::try_new(
