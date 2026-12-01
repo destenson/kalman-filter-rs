@@ -51,6 +51,7 @@ pub mod error;
 pub mod extended;
 pub mod filter;
 pub mod information;
+mod linalg;
 pub mod logging;
 
 #[cfg(feature = "prometheus-metrics")]

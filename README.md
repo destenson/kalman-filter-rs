@@ -11,7 +11,7 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 - **7 Filter Variants**: From basic linear to advanced non-linear and distributed filters
 - **Generic Scalar Types**: Support for both `f32` and `f64` precision
 - **Builder Pattern**: Ergonomic filter construction with dimension checks when `build()` is called
-- **Numerical Stability**: Covariance symmetrization after each update, plus stability checks that log warnings
+- **Numerical Stability**: The linear `KalmanFilter` uses a Joseph-form covariance update and a scale-aware Cholesky factorisation of the innovation covariance, rejects invalid or non-finite inputs, and never commits a non-finite estimate
 - **Logging Support**: Built-in diagnostics via the `log` crate
 - **Optional Features**: Static matrices via `nalgebra`, Prometheus metrics, and more
 
@@ -238,10 +238,10 @@ RUST_LOG=debug cargo run
 
 The library is optimized for:
 - **Cache efficiency**: Row-major matrix storage
-- **Numerical stability**: Covariance symmetrization, condition checking
+- **Numerical stability**: Joseph-form update and exact covariance symmetry in `KalmanFilter`, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
 
-The linear filters use the standard `P = (I - KH)P` covariance update, not the Joseph form. No parallelism is implemented yet (see the `parallel` feature above).
+The Joseph-form update applies to the dynamic-dimension `KalmanFilter`. `StaticKalmanFilter`, the Extended Kalman Filter and the Information Filter still use the simple `P = (I - KH)P` form. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. No parallelism is implemented yet (see the `parallel` feature above).
 
 ## Examples
 

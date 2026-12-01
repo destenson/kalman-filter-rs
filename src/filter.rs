@@ -1,6 +1,10 @@
 //! Core Kalman filter implementation
 #![allow(unused)]
 
+use crate::linalg::{
+    all_finite, cholesky_in_place, cholesky_solve_rows, is_psd, mirror_upper,
+    psd_to_working_precision, rel_tol, CholeskyError,
+};
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
     log_filter_dimensions, state_norm,
@@ -18,7 +22,14 @@ use nalgebra::{RealField, SMatrix, SVector};
 /// Implements the standard Kalman filter equations:
 /// - Predict: x = F * x, P = F * P * F^T + Q
 /// - Update: y = z - H * x, S = H * P * H^T + R, K = P * H^T * S^-1
-///           x = x + K * y, P = (I - K * H) * P
+///           x = x + K * y, P = (I - K H) P (I - K H)^T + K R K^T (Joseph form)
+///
+/// S is factored by Cholesky with a pivot test relative to its own diagonal and
+/// is never inverted. `initialize` rejects zero dimensions, non-finite values,
+/// and a P0, Q or R that is not symmetric positive semi-definite (R also needs a
+/// positive diagonal). A step that would produce a non-finite estimate is not
+/// applied: `update` returns an error, and `predict` logs it and leaves the
+/// filter unchanged.
 ///
 /// Where:
 /// - x: State vector
@@ -87,69 +98,84 @@ where
 
         log_filter_dimensions(n, m, None);
 
-        // Validate dimensions
-        if initial_state.len() != n {
+        // Validate dimensions. Zero dimensions and overflowing products are
+        // rejected instead of panicking (DES-152); a wrong length reports the
+        // supplied length as `(len, 1)` rather than a truncated shape (DES-164).
+        if n == 0 || m == 0 {
             error!(
-                "Initial state dimension mismatch: expected {}x1, got {}x1",
-                n,
-                initial_state.len()
+                "Kalman filter dimensions must be non-zero: n={}, m={}",
+                n, m
             );
             return Err(KalmanError::DimensionMismatch {
-                expected: (n, 1),
-                actual: (initial_state.len(), 1),
+                expected: (n.max(1), m.max(1)),
+                actual: (n, m),
             });
         }
-        if initial_covariance.len() != n * n {
-            error!(
-                "Initial covariance dimension mismatch: expected {}x{}, got len={}",
-                n,
-                n,
-                initial_covariance.len()
-            );
-            return Err(KalmanError::DimensionMismatch {
-                expected: (n, n),
-                actual: (initial_covariance.len() / n, n),
-            });
-        }
-        if transition_matrix.len() != n * n {
-            return Err(KalmanError::DimensionMismatch {
-                expected: (n, n),
-                actual: (transition_matrix.len() / n, n),
-            });
-        }
-        if process_noise.len() != n * n {
-            return Err(KalmanError::DimensionMismatch {
-                expected: (n, n),
-                actual: (process_noise.len() / n, n),
-            });
-        }
-        if observation_matrix.len() != m * n {
-            return Err(KalmanError::DimensionMismatch {
-                expected: (m, n),
-                actual: (observation_matrix.len() / n, n),
-            });
-        }
-        if measurement_noise.len() != m * m {
-            return Err(KalmanError::DimensionMismatch {
-                expected: (m, m),
-                actual: (measurement_noise.len() / m, m),
-            });
+        let inputs: [(&[T], usize, usize, &str); 6] = [
+            (&initial_state, n, 1, "initial state"),
+            (&initial_covariance, n, n, "initial covariance"),
+            (&transition_matrix, n, n, "transition matrix"),
+            (&process_noise, n, n, "process noise"),
+            (&observation_matrix, m, n, "observation matrix"),
+            (&measurement_noise, m, m, "measurement noise"),
+        ];
+        for (data, rows, cols, what) in inputs {
+            match rows.checked_mul(cols) {
+                Some(len) if len == data.len() => {}
+                _ => {
+                    error!(
+                        "{} dimension mismatch: expected {}x{}, got len={}",
+                        what,
+                        rows,
+                        cols,
+                        data.len()
+                    );
+                    return Err(KalmanError::DimensionMismatch {
+                        expected: (rows, cols),
+                        actual: (data.len(), 1),
+                    });
+                }
+            }
         }
 
-        // Validate initial covariance
-        if let Err(e) = validate_covariance(&initial_covariance, n) {
-            warn!(
-                "Initial covariance validation failed: {:?}, attempting regularization",
-                e
-            );
-            // Don't regularize here, just warn - user should provide valid covariance
+        // Reject non-finite inputs (DES-150).
+        for (data, _, _, what) in inputs {
+            if !all_finite(data) {
+                error!("{} contains a NaN or infinite value", what);
+                return Err(match what {
+                    "initial covariance" => KalmanError::InvalidCovariance,
+                    "process noise" | "measurement noise" => KalmanError::InvalidNoiseCovariance,
+                    _ => KalmanError::FilterDivergence(format!("{} is not finite", what)),
+                });
+            }
         }
 
-        // Validate measurement noise
-        if let Err(e) = validate_measurement_noise(&measurement_noise, m) {
-            error!("Measurement noise validation failed: {:?}", e);
-            return Err(e);
+        // P0 and Q must be symmetric positive semi-definite, and R symmetric
+        // positive semi-definite with a positive diagonal. The checks are
+        // relative to each matrix's own scale, so a model is accepted or
+        // rejected the same way in any units (DES-149, DES-151).
+        if !is_psd(&initial_covariance, n) {
+            error!("Initial covariance is not symmetric positive semi-definite");
+            return Err(KalmanError::InvalidCovariance);
         }
+        if !is_psd(&process_noise, n) {
+            error!("Process noise is not symmetric positive semi-definite");
+            return Err(KalmanError::InvalidNoiseCovariance);
+        }
+        if !is_psd(&measurement_noise, m)
+            || (0..m).any(|i| measurement_noise[i * m + i] <= T::zero())
+        {
+            error!("Measurement noise is not symmetric positive semi-definite with a positive diagonal");
+            return Err(KalmanError::InvalidNoiseCovariance);
+        }
+
+        // Store the covariances exactly symmetric.
+        let mut initial_covariance = initial_covariance;
+        let mut process_noise = process_noise;
+        let mut measurement_noise = measurement_noise;
+        mirror_upper(&mut initial_covariance, n);
+        mirror_upper(&mut process_noise, n);
+        mirror_upper(&mut measurement_noise, m);
 
         // Check numerical stability of initial covariance
         check_numerical_stability(&initial_covariance, n, "Initial covariance");
@@ -202,7 +228,6 @@ where
                 new_x[i] = new_x[i] + self.F[i * n + j] * self.x[j];
             }
         }
-        self.x = new_x;
 
         // P = F * P * F^T + Q
         // First compute F * P
@@ -215,15 +240,28 @@ where
             }
         }
 
-        // Then compute (F * P) * F^T + Q
+        // Then compute (F * P) * F^T + Q on the upper triangle and mirror it,
+        // so P stays exactly symmetric (DES-147).
         let mut new_p = self.Q.clone();
         for i in 0..n {
-            for j in 0..n {
+            for j in i..n {
                 for k in 0..n {
                     new_p[i * n + j] = new_p[i * n + j] + fp[i * n + k] * self.F[j * n + k];
                 }
             }
         }
+        mirror_upper(&mut new_p, n);
+
+        // Never commit a non-finite estimate (DES-146). `predict` cannot return
+        // an error in 1.x, so the step is skipped and the error is logged.
+        if !all_finite(&new_x) || !all_finite(&new_p) {
+            error!("Predict produced a non-finite state or covariance; the step was not applied");
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("kf", "divergence");
+            return;
+        }
+
+        self.x = new_x;
         self.P = new_p;
 
         check_numerical_stability(&self.P, n, "Predicted covariance");
@@ -271,6 +309,14 @@ where
             });
         }
 
+        // Reject non-finite measurements (DES-150).
+        if !all_finite(measurement) {
+            error!("Measurement contains a NaN or infinite value");
+            return Err(KalmanError::FilterDivergence(
+                "measurement is not finite".to_string(),
+            ));
+        }
+
         // Innovation: y = z - H * x
         let mut y = measurement.to_vec();
         for i in 0..m {
@@ -293,8 +339,7 @@ where
             KalmanScalar::to_f64(&norm_sq.sqrt())
         };
 
-        // Innovation covariance: S = H * P * H^T + R
-        // First compute H * P
+        // H * P (m x n)
         let mut hp = vec![T::zero(); m * n];
         for i in 0..m {
             for j in 0..n {
@@ -304,95 +349,113 @@ where
             }
         }
 
-        // Then compute S = (H * P) * H^T + R
+        // Innovation covariance S = (H * P) * H^T + R, exactly symmetric.
         let mut s = self.R.clone();
         for i in 0..m {
-            for j in 0..m {
+            for j in i..m {
                 for k in 0..n {
                     s[i * m + j] = s[i * m + j] + hp[i * n + k] * self.H[j * n + k];
                 }
             }
         }
+        mirror_upper(&mut s, m);
 
-        // Invert S
-        trace!("Computing innovation covariance inverse");
-        let s_inv = match Self::invert_matrix(&s, m) {
-            Ok(inv) => inv,
-            Err(e) => {
-                error!("Failed to invert innovation covariance: {:?}", e);
-                check_numerical_stability(&s, m, "Innovation covariance (singular)");
-                #[cfg(feature = "prometheus-metrics")]
-                crate::metrics::record_error("kf", "singular_matrix");
-                return Err(e);
+        // Factor S = L L^T with a pivot test relative to each diagonal entry of
+        // S, so singularity is detected at any scale and a well-conditioned S
+        // is accepted at any scale (DES-145, DES-148). S is never inverted.
+        trace!("Factoring innovation covariance");
+        if let Err(e) = cholesky_in_place(&mut s, m, rel_tol::<T>(m)) {
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("kf", "singular_matrix");
+            return Err(match e {
+                CholeskyError::Singular => {
+                    error!("Innovation covariance is singular");
+                    KalmanError::SingularMatrix
+                }
+                CholeskyError::NonFinite => {
+                    error!("Innovation covariance is not finite");
+                    KalmanError::FilterDivergence("innovation covariance is not finite".to_string())
+                }
+            });
+        }
+
+        // K^T = S^-1 (H * P), by triangular solves (m x n).
+        let mut kt = hp;
+        cholesky_solve_rows(&s, &mut kt, m, n);
+
+        // x+ = x + K * y
+        let mut new_x = self.x.clone();
+        for j in 0..m {
+            for i in 0..n {
+                new_x[i] = new_x[i] + kt[j * n + i] * y[j];
             }
-        };
+        }
 
-        // Kalman gain: K = P * H^T * S^-1
-        // First compute P * H^T
-        let mut ph_t = vec![T::zero(); n * m];
+        // A = I - K * H
+        let mut a = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..m {
-                for k in 0..n {
-                    ph_t[i * m + j] = ph_t[i * m + j] + self.P[i * n + k] * self.H[j * n + k];
+            a[i * n + i] = T::one();
+        }
+        for l in 0..m {
+            for i in 0..n {
+                let k_il = kt[l * n + i];
+                for j in 0..n {
+                    a[i * n + j] = a[i * n + j] - k_il * self.H[l * n + j];
                 }
             }
         }
 
-        // Then compute K = (P * H^T) * S^-1
-        let mut k = vec![T::zero(); n * m];
-        for i in 0..n {
-            for j in 0..m {
-                for l in 0..m {
-                    k[i * m + j] = k[i * m + j] + ph_t[i * m + l] * s_inv[l * m + j];
-                }
-            }
-        }
-
-        // State update: x = x + K * y
-        for i in 0..n {
-            for j in 0..m {
-                self.x[i] = self.x[i] + k[i * m + j] * y[j];
-            }
-        }
-
-        // Covariance update: P = (I - K * H) * P
-        // First compute K * H
-        let mut kh = vec![T::zero(); n * n];
-        for i in 0..n {
-            for j in 0..n {
-                for l in 0..m {
-                    kh[i * n + j] = kh[i * n + j] + k[i * m + l] * self.H[l * n + j];
-                }
-            }
-        }
-
-        // Compute I - K * H
-        let mut i_kh = vec![T::zero(); n * n];
-        for i in 0..n {
-            for j in 0..n {
-                i_kh[i * n + j] = if i == j { T::one() } else { T::zero() } - kh[i * n + j];
-            }
-        }
-
-        // Finally compute P = (I - K * H) * P
-        let mut new_p = vec![T::zero(); n * n];
+        // Joseph form: P+ = A P A^T + K R K^T, a sum of PSD terms (DES-147).
+        let mut ap = vec![T::zero(); n * n];
         for i in 0..n {
             for j in 0..n {
                 for l in 0..n {
-                    new_p[i * n + j] = new_p[i * n + j] + i_kh[i * n + l] * self.P[l * n + j];
+                    ap[i * n + j] = ap[i * n + j] + a[i * n + l] * self.P[l * n + j];
                 }
             }
         }
-
-        // Ensure symmetry
-        for i in 0..n {
-            for j in i + 1..n {
-                let avg = (new_p[i * n + j] + new_p[j * n + i]) * T::from(0.5).unwrap();
-                new_p[i * n + j] = avg;
-                new_p[j * n + i] = avg;
+        // R K^T (m x n)
+        let mut rkt = vec![T::zero(); m * n];
+        for i in 0..m {
+            for j in 0..n {
+                for l in 0..m {
+                    rkt[i * n + j] = rkt[i * n + j] + self.R[i * m + l] * kt[l * n + j];
+                }
             }
         }
+        let mut new_p = vec![T::zero(); n * n];
+        for i in 0..n {
+            for j in i..n {
+                let mut v = T::zero();
+                for l in 0..n {
+                    v = v + ap[i * n + l] * a[j * n + l];
+                }
+                for l in 0..m {
+                    v = v + kt[l * n + i] * rkt[l * n + j];
+                }
+                new_p[i * n + j] = v;
+            }
+        }
+        mirror_upper(&mut new_p, n);
 
+        // Commit only a finite estimate with a covariance that is PSD to
+        // working precision (DES-145, DES-146).
+        if !all_finite(&new_x) || !all_finite(&new_p) {
+            error!("Update produced a non-finite state or covariance; the step was not applied");
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("kf", "divergence");
+            return Err(KalmanError::FilterDivergence(
+                "updated state or covariance is not finite".to_string(),
+            ));
+        }
+        if !psd_to_working_precision(&new_p, n) {
+            error!("Innovation covariance is too ill-conditioned for a valid posterior covariance");
+            #[cfg(feature = "prometheus-metrics")]
+            crate::metrics::record_error("kf", "singular_matrix");
+            return Err(KalmanError::SingularMatrix);
+        }
+
+        self.x = new_x;
         self.P = new_p;
 
         check_numerical_stability(&self.P, n, "Updated covariance");
@@ -882,7 +945,7 @@ mod tests {
     #[test]
     fn test_scalar_update_variance() {
         // Scalar update: P+ = P- R / (P- + R). This checks the value, not the
-        // update form; the filter uses the simple form plus symmetrization.
+        // update form.
         let mut kf = KalmanFilter::<f64>::new(1, 1);
         kf.x = vec![0.0];
         kf.P = vec![1.0];
