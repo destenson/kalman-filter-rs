@@ -124,12 +124,14 @@ impl<T: KalmanScalar> HybridFilter<T> {
 
         debug!("HybridFilter: switching from covariance to information form");
 
-        if let Some(kf) = &self.kf {
-            self.inf = Some(kalman_to_information(kf)?);
-            self.kf = None;
-            self.current_form = FilterForm::Information;
-            debug!("HybridFilter: successfully switched to information form");
-        }
+        let kf = self
+            .kf
+            .as_ref()
+            .ok_or_else(|| KalmanError::FilterDivergence("No active filter".to_string()))?;
+        self.inf = Some(kalman_to_information(kf)?);
+        self.kf = None;
+        self.current_form = FilterForm::Information;
+        debug!("HybridFilter: successfully switched to information form");
 
         Ok(())
     }
@@ -143,18 +145,33 @@ impl<T: KalmanScalar> HybridFilter<T> {
 
         debug!("HybridFilter: switching from information to covariance form");
 
-        if let Some(inf) = &self.inf {
-            self.kf = Some(information_to_kalman(inf)?);
-            self.inf = None;
-            self.current_form = FilterForm::Covariance;
-            debug!("HybridFilter: successfully switched to covariance form");
-        }
+        let inf = self
+            .inf
+            .as_ref()
+            .ok_or_else(|| KalmanError::FilterDivergence("No active filter".to_string()))?;
+        self.kf = Some(information_to_kalman(inf)?);
+        self.inf = None;
+        self.current_form = FilterForm::Covariance;
+        debug!("HybridFilter: successfully switched to covariance form");
 
         Ok(())
     }
 
     /// Automatically choose form based on measurement sparsity
     pub fn auto_select_form(&mut self, H: &[T]) -> KalmanResult<()> {
+        // An empty H has no defined sparsity (0/0), which used to select the
+        // covariance form silently (DES-168).
+        if H.is_empty() {
+            let (n, m) = match (&self.kf, &self.inf) {
+                (Some(kf), _) => (kf.state_dim, kf.measurement_dim),
+                (_, Some(inf)) => (inf.state_dim, inf.measurement_dim),
+                _ => (0, 0),
+            };
+            return Err(KalmanError::DimensionMismatch {
+                expected: (m, n),
+                actual: (0, 0),
+            });
+        }
         let sparsity = Self::compute_sparsity(H);
         debug!(
             "HybridFilter: auto-selecting form based on sparsity={:.2}% (threshold={:.2}%)",
@@ -330,6 +347,51 @@ mod tests {
                 inf_cov[i]
             );
         }
+    }
+
+    fn hybrid() -> HybridFilter<f64> {
+        HybridFilter::new(
+            2,
+            1,
+            vec![0.0, 0.0],
+            vec![1.0, 0.0, 0.0, 1.0],
+            vec![1.0, 0.1, 0.0, 1.0],
+            vec![0.01, 0.0, 0.0, 0.01],
+            vec![1.0, 0.0],
+            vec![0.1],
+            0.5,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn test_hybrid_switch_without_active_filter_is_an_error() {
+        let mut h = hybrid();
+        h.kf = None;
+        assert!(h.to_information_form().is_err());
+        assert_eq!(h.current_form, FilterForm::Covariance);
+
+        let mut h = hybrid();
+        h.to_information_form().unwrap();
+        h.inf = None;
+        assert!(h.to_covariance_form().is_err());
+        assert_eq!(h.current_form, FilterForm::Information);
+    }
+
+    #[test]
+    fn test_hybrid_auto_select_rejects_empty_h() {
+        let mut h = hybrid();
+        assert!(matches!(
+            h.auto_select_form(&[]),
+            Err(KalmanError::DimensionMismatch {
+                expected: (1, 2),
+                actual: (0, 0)
+            })
+        ));
+        assert_eq!(h.current_form, FilterForm::Covariance);
+        // A real H still selects by sparsity.
+        h.auto_select_form(&[1.0, 0.0, 0.0, 0.0]).unwrap();
+        assert_eq!(h.current_form, FilterForm::Information);
     }
 
     #[test]
