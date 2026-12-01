@@ -139,34 +139,28 @@ impl<T: KalmanScalar> InformationFilterBuilder<T> {
 
         // Extract required parameters
         let initial_Y = self.initial_information_matrix.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing initial_information_matrix");
             KalmanError::BuilderIncomplete("initial_information_matrix".to_string())
         })?;
 
         let initial_y = self.initial_information_vector.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing initial_information_vector");
             KalmanError::BuilderIncomplete("initial_information_vector".to_string())
         })?;
 
-        let F = self.state_transition_matrix.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing state_transition_matrix");
-            KalmanError::BuilderIncomplete("state_transition_matrix".to_string())
-        })?;
+        let F = self
+            .state_transition_matrix
+            .ok_or_else(|| KalmanError::BuilderIncomplete("state_transition_matrix".to_string()))?;
 
-        let Q = self.process_noise.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing process_noise");
-            KalmanError::BuilderIncomplete("process_noise".to_string())
-        })?;
+        let Q = self
+            .process_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("process_noise".to_string()))?;
 
-        let H = self.observation_matrix.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing observation_matrix");
-            KalmanError::BuilderIncomplete("observation_matrix".to_string())
-        })?;
+        let H = self
+            .observation_matrix
+            .ok_or_else(|| KalmanError::BuilderIncomplete("observation_matrix".to_string()))?;
 
-        let R = self.measurement_noise.ok_or_else(|| {
-            error!("InformationFilterBuilder: missing measurement_noise");
-            KalmanError::BuilderIncomplete("measurement_noise".to_string())
-        })?;
+        let R = self
+            .measurement_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("measurement_noise".to_string()))?;
 
         // Call the initialize method
         InformationFilter::initialize(

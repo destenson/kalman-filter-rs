@@ -102,10 +102,6 @@ where
         // rejected instead of panicking (DES-152); a wrong length reports the
         // supplied length as `(len, 1)` rather than a truncated shape (DES-164).
         if n == 0 || m == 0 {
-            error!(
-                "Kalman filter dimensions must be non-zero: n={}, m={}",
-                n, m
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (n.max(1), m.max(1)),
                 actual: (n, m),
@@ -123,13 +119,6 @@ where
             match rows.checked_mul(cols) {
                 Some(len) if len == data.len() => {}
                 _ => {
-                    error!(
-                        "{} dimension mismatch: expected {}x{}, got len={}",
-                        what,
-                        rows,
-                        cols,
-                        data.len()
-                    );
                     return Err(KalmanError::DimensionMismatch {
                         expected: (rows, cols),
                         actual: (data.len(), 1),
@@ -141,7 +130,6 @@ where
         // Reject non-finite inputs (DES-150).
         for (data, _, _, what) in inputs {
             if !all_finite(data) {
-                error!("{} contains a NaN or infinite value", what);
                 return Err(match what {
                     "initial covariance" => KalmanError::InvalidCovariance,
                     "process noise" | "measurement noise" => KalmanError::InvalidNoiseCovariance,
@@ -155,17 +143,14 @@ where
         // relative to each matrix's own scale, so a model is accepted or
         // rejected the same way in any units (DES-149, DES-151).
         if !is_psd(&initial_covariance, n) {
-            error!("Initial covariance is not symmetric positive semi-definite");
             return Err(KalmanError::InvalidCovariance);
         }
         if !is_psd(&process_noise, n) {
-            error!("Process noise is not symmetric positive semi-definite");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
         if !is_psd(&measurement_noise, m)
             || (0..m).any(|i| measurement_noise[i * m + i] <= T::zero())
         {
-            error!("Measurement noise is not symmetric positive semi-definite with a positive diagonal");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
 
@@ -178,7 +163,6 @@ where
         mirror_upper(&mut measurement_noise, m);
 
         // Check numerical stability of initial covariance
-        check_numerical_stability(&initial_covariance, n, "Initial covariance");
 
         debug!(
             "Kalman filter initialized: {}",
@@ -264,8 +248,6 @@ where
         self.x = new_x;
         self.P = new_p;
 
-        check_numerical_stability(&self.P, n, "Predicted covariance");
-
         debug!("Predict complete: state_norm={:.6}", state_norm(&self.x));
 
         #[cfg(feature = "prometheus-metrics")]
@@ -296,11 +278,6 @@ where
         let _timer = crate::metrics::MetricsTimer::start();
 
         if measurement.len() != m {
-            error!(
-                "Measurement dimension mismatch: expected {}, got {}",
-                m,
-                measurement.len()
-            );
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "dimension_mismatch");
             return Err(KalmanError::DimensionMismatch {
@@ -311,7 +288,6 @@ where
 
         // Reject non-finite measurements (DES-150).
         if !all_finite(measurement) {
-            error!("Measurement contains a NaN or infinite value");
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
             ));
@@ -368,12 +344,8 @@ where
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "singular_matrix");
             return Err(match e {
-                CholeskyError::Singular => {
-                    error!("Innovation covariance is singular");
-                    KalmanError::SingularMatrix
-                }
+                CholeskyError::Singular => KalmanError::SingularMatrix,
                 CholeskyError::NonFinite => {
-                    error!("Innovation covariance is not finite");
                     KalmanError::FilterDivergence("innovation covariance is not finite".to_string())
                 }
             });
@@ -441,15 +413,19 @@ where
         // Commit only a finite estimate with a covariance that is PSD to
         // working precision (DES-145, DES-146).
         if !all_finite(&new_x) || !all_finite(&new_p) {
-            error!("Update produced a non-finite state or covariance; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "divergence");
-            return Err(KalmanError::FilterDivergence(
-                "updated state or covariance is not finite".to_string(),
-            ));
+            let what = if !all_finite(&new_x) {
+                "updated state"
+            } else {
+                "updated covariance"
+            };
+            return Err(KalmanError::FilterDivergence(format!(
+                "{} is not finite; the update was not applied",
+                what
+            )));
         }
         if !psd_to_working_precision(&new_p, n) {
-            error!("Innovation covariance is too ill-conditioned for a valid posterior covariance");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "singular_matrix");
             return Err(KalmanError::SingularMatrix);
@@ -457,8 +433,6 @@ where
 
         self.x = new_x;
         self.P = new_p;
-
-        check_numerical_stability(&self.P, n, "Updated covariance");
 
         debug!("Update complete: state_norm={:.6}", state_norm(&self.x));
 
@@ -526,12 +500,6 @@ where
             }
 
             if pivot.abs() < <T as KalmanScalar>::epsilon() {
-                warn!(
-                    "Matrix inversion failed: pivot {:.6e} at position ({}, {})",
-                    KalmanScalar::to_f64(&pivot),
-                    i,
-                    i
-                );
                 return Err(KalmanError::SingularMatrix);
             }
 

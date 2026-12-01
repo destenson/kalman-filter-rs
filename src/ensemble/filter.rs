@@ -333,11 +333,6 @@ where
         let m_obs = self.measurement_dim;
 
         if observation.len() != m_obs {
-            error!(
-                "EnKF update: observation dimension mismatch: expected {}x1, got {}x1",
-                m_obs,
-                observation.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (m_obs, 1),
                 actual: (observation.len(), 1),
@@ -422,7 +417,6 @@ where
         }
 
         // Compute Kalman gain K = P_xh * P_hh^-1
-        check_numerical_stability(&P_hh, m_obs, "EnKF observation covariance P_hh");
         let P_hh_inv = self.invert_matrix(&P_hh, m_obs)?;
         let mut K = vec![T::zero(); n * m_obs];
 
@@ -478,12 +472,6 @@ where
             // Find pivot
             let mut pivot = a[i * size + i];
             if pivot.abs() < T::from(1e-10).unwrap() {
-                error!(
-                    "EnKF matrix inversion: Singular matrix encountered at pivot ({}, {}) = {:.6e}",
-                    i,
-                    i,
-                    KalmanScalar::to_f64(&pivot)
-                );
                 return Err(KalmanError::SingularMatrix);
             }
 

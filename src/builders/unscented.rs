@@ -140,30 +140,25 @@ where
         );
 
         // Extract required parameters
-        let initial_state = self.initial_state.ok_or_else(|| {
-            error!("UnscentedKalmanFilterBuilder: missing initial_state");
-            KalmanError::BuilderIncomplete("initial_state".to_string())
-        })?;
+        let initial_state = self
+            .initial_state
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_state".to_string()))?;
 
-        let initial_covariance = self.initial_covariance.ok_or_else(|| {
-            error!("UnscentedKalmanFilterBuilder: missing initial_covariance");
-            KalmanError::BuilderIncomplete("initial_covariance".to_string())
-        })?;
+        let initial_covariance = self
+            .initial_covariance
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_covariance".to_string()))?;
 
-        let process_noise = self.process_noise.ok_or_else(|| {
-            error!("UnscentedKalmanFilterBuilder: missing process_noise");
-            KalmanError::BuilderIncomplete("process_noise".to_string())
-        })?;
+        let process_noise = self
+            .process_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("process_noise".to_string()))?;
 
-        let measurement_noise = self.measurement_noise.ok_or_else(|| {
-            error!("UnscentedKalmanFilterBuilder: missing measurement_noise");
-            KalmanError::BuilderIncomplete("measurement_noise".to_string())
-        })?;
+        let measurement_noise = self
+            .measurement_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("measurement_noise".to_string()))?;
 
-        let dt = self.dt.ok_or_else(|| {
-            error!("UnscentedKalmanFilterBuilder: missing dt");
-            KalmanError::BuilderIncomplete("dt".to_string())
-        })?;
+        let dt = self
+            .dt
+            .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
         UnscentedKalmanFilter::initialize(

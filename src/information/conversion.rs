@@ -234,7 +234,6 @@ impl<T: KalmanScalar> HybridFilter<T> {
                 if let Some(kf) = &self.kf {
                     Ok(kf.x.clone())
                 } else {
-                    warn!("HybridFilter: no active filter");
                     Err(KalmanError::FilterDivergence(
                         "No active filter".to_string(),
                     ))
@@ -244,7 +243,6 @@ impl<T: KalmanScalar> HybridFilter<T> {
                 if let Some(inf) = &self.inf {
                     inf.get_state()
                 } else {
-                    warn!("HybridFilter: no active filter");
                     Err(KalmanError::FilterDivergence(
                         "No active filter".to_string(),
                     ))
@@ -260,7 +258,6 @@ impl<T: KalmanScalar> HybridFilter<T> {
                 if let Some(kf) = &self.kf {
                     Ok(kf.P.clone())
                 } else {
-                    warn!("HybridFilter: no active filter");
                     Err(KalmanError::FilterDivergence(
                         "No active filter".to_string(),
                     ))
@@ -270,7 +267,6 @@ impl<T: KalmanScalar> HybridFilter<T> {
                 if let Some(inf) = &self.inf {
                     inf.get_covariance()
                 } else {
-                    warn!("HybridFilter: no active filter");
                     Err(KalmanError::FilterDivergence(
                         "No active filter".to_string(),
                     ))

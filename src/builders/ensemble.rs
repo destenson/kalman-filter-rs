@@ -139,35 +139,29 @@ where
         );
 
         // Extract required parameters
-        let initial_mean = self.initial_mean.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing initial_mean");
-            KalmanError::BuilderIncomplete("initial_mean".to_string())
-        })?;
+        let initial_mean = self
+            .initial_mean
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_mean".to_string()))?;
 
-        let initial_spread = self.initial_spread.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing initial_spread");
-            KalmanError::BuilderIncomplete("initial_spread".to_string())
-        })?;
+        let initial_spread = self
+            .initial_spread
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_spread".to_string()))?;
 
-        let ensemble_size = self.ensemble_size.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing ensemble_size");
-            KalmanError::BuilderIncomplete("ensemble_size".to_string())
-        })?;
+        let ensemble_size = self
+            .ensemble_size
+            .ok_or_else(|| KalmanError::BuilderIncomplete("ensemble_size".to_string()))?;
 
-        let process_noise = self.process_noise.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing process_noise");
-            KalmanError::BuilderIncomplete("process_noise".to_string())
-        })?;
+        let process_noise = self
+            .process_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("process_noise".to_string()))?;
 
-        let measurement_noise = self.measurement_noise.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing measurement_noise");
-            KalmanError::BuilderIncomplete("measurement_noise".to_string())
-        })?;
+        let measurement_noise = self
+            .measurement_noise
+            .ok_or_else(|| KalmanError::BuilderIncomplete("measurement_noise".to_string()))?;
 
-        let dt = self.dt.ok_or_else(|| {
-            error!("EnsembleKalmanFilterBuilder: missing dt");
-            KalmanError::BuilderIncomplete("dt".to_string())
-        })?;
+        let dt = self
+            .dt
+            .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
         EnsembleKalmanFilter::initialize(

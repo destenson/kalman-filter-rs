@@ -310,7 +310,6 @@ where
 
                 if i == j {
                     if sum <= T::zero() {
-                        error!("UKF: Cholesky decomposition failed - negative diagonal element at ({},{}) = {:.6e}", i, j, KalmanScalar::to_f64(&sum));
                         return Err(KalmanError::SingularMatrix);
                     }
                     L[i * n + j] = sum.sqrt();
@@ -394,7 +393,6 @@ where
             format_state(&new_x, "state"),
             state_norm(&new_x)
         );
-        check_numerical_stability(&new_P, n, "UKF predict covariance");
 
         self.x = new_x;
         self.P = new_P;
@@ -426,11 +424,6 @@ where
         let _timer = crate::metrics::MetricsTimer::start();
 
         if measurement.len() != m {
-            error!(
-                "UKF update: measurement dimension mismatch: expected {}x1, got {}x1",
-                m,
-                measurement.len()
-            );
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("ukf", "dimension_mismatch");
             return Err(KalmanError::DimensionMismatch {
@@ -581,7 +574,6 @@ where
             format_state(&self.x, "state"),
             state_norm(&self.x)
         );
-        check_numerical_stability(&self.P, n, "UKF update covariance");
 
         #[cfg(feature = "prometheus-metrics")]
         {

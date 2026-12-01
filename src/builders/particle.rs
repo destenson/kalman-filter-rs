@@ -101,30 +101,25 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
         );
 
         // Extract required parameters
-        let initial_mean = self.initial_mean.ok_or_else(|| {
-            error!("ParticleFilterBuilder: missing initial_mean");
-            KalmanError::BuilderIncomplete("initial_mean".to_string())
-        })?;
+        let initial_mean = self
+            .initial_mean
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_mean".to_string()))?;
 
-        let initial_std = self.initial_std.ok_or_else(|| {
-            error!("ParticleFilterBuilder: missing initial_std");
-            KalmanError::BuilderIncomplete("initial_std".to_string())
-        })?;
+        let initial_std = self
+            .initial_std
+            .ok_or_else(|| KalmanError::BuilderIncomplete("initial_std".to_string()))?;
 
-        let process_noise_std = self.process_noise_std.ok_or_else(|| {
-            error!("ParticleFilterBuilder: missing process_noise_std");
-            KalmanError::BuilderIncomplete("process_noise_std".to_string())
-        })?;
+        let process_noise_std = self
+            .process_noise_std
+            .ok_or_else(|| KalmanError::BuilderIncomplete("process_noise_std".to_string()))?;
 
-        let measurement_noise_std = self.measurement_noise_std.ok_or_else(|| {
-            error!("ParticleFilterBuilder: missing measurement_noise_std");
-            KalmanError::BuilderIncomplete("measurement_noise_std".to_string())
-        })?;
+        let measurement_noise_std = self
+            .measurement_noise_std
+            .ok_or_else(|| KalmanError::BuilderIncomplete("measurement_noise_std".to_string()))?;
 
-        let dt = self.dt.ok_or_else(|| {
-            error!("ParticleFilterBuilder: missing dt");
-            KalmanError::BuilderIncomplete("dt".to_string())
-        })?;
+        let dt = self
+            .dt
+            .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
         let mut pf = ParticleFilter::initialize(

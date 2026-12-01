@@ -43,12 +43,6 @@ impl<T: KalmanScalar> InformationState<T> {
     pub fn from_information(Y: Vec<T>, y: Vec<T>) -> KalmanResult<Self> {
         let dim = y.len();
         if Y.len() != dim * dim {
-            error!(
-                "Information Filter: dimension mismatch: expected {}x{}, got len={}",
-                dim,
-                dim,
-                Y.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (dim, dim),
                 actual: (Y.len() / dim, dim),
@@ -56,7 +50,6 @@ impl<T: KalmanScalar> InformationState<T> {
         }
 
         debug!("Information Filter: Initialized from information matrix Y and vector y");
-        check_numerical_stability(&Y, dim, "Information matrix Y");
 
         Ok(Self { Y, y, dim })
     }
@@ -65,12 +58,6 @@ impl<T: KalmanScalar> InformationState<T> {
     pub fn from_state_covariance(state: &[T], covariance: &[T]) -> KalmanResult<Self> {
         let dim = state.len();
         if covariance.len() != dim * dim {
-            error!(
-                "Information Filter: covariance dimension mismatch: expected {}x{}, got len={}",
-                dim,
-                dim,
-                covariance.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (dim, dim),
                 actual: (covariance.len() / dim, dim),
@@ -81,7 +68,6 @@ impl<T: KalmanScalar> InformationState<T> {
             "Information Filter: Converting {} to information form",
             format_state(state, "state")
         );
-        check_numerical_stability(covariance, dim, "Covariance matrix P");
 
         // Y = P^-1
         let Y = KalmanFilter::<T>::invert_matrix(covariance, dim)?;
@@ -137,8 +123,6 @@ impl<T: KalmanScalar> InformationForm<T> for InformationState<T> {
         // P = Y^-1
         let cov = KalmanFilter::<T>::invert_matrix(&self.Y, self.dim)?;
 
-        check_numerical_stability(&cov, self.dim, "Recovered covariance P");
-
         Ok(cov)
     }
 
@@ -153,8 +137,6 @@ impl<T: KalmanScalar> InformationForm<T> for InformationState<T> {
         for i in 0..self.y.len() {
             self.y[i] = self.y[i] + delta_y[i];
         }
-
-        check_numerical_stability(&self.Y, self.dim, "Updated information matrix Y");
     }
 }
 
@@ -211,12 +193,6 @@ impl<T: KalmanScalar> InformationFilter<T> {
 
         // Validate dimensions
         if initial_Y.len() != state_dim * state_dim {
-            error!(
-                "Information Filter: initial Y dimension mismatch: expected {}x{}, got len={}",
-                state_dim,
-                state_dim,
-                initial_Y.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (state_dim, state_dim),
                 actual: (initial_Y.len() / state_dim, state_dim),
@@ -336,7 +312,6 @@ impl<T: KalmanScalar> InformationFilter<T> {
             format_state(&posterior_state, "state"),
             state_norm(&posterior_state)
         );
-        check_numerical_stability(&self.state.Y, n, "Information Filter predict Y");
 
         Ok(())
     }
@@ -349,7 +324,6 @@ impl<T: KalmanScalar> InformationFilter<T> {
         let m = self.measurement_dim;
 
         if measurement.len() != m {
-            error!("Information Filter update: measurement dimension mismatch: expected {}x1, got {}x1", m, measurement.len());
             return Err(KalmanError::DimensionMismatch {
                 expected: (m, 1),
                 actual: (measurement.len(), 1),

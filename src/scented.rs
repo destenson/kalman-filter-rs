@@ -213,7 +213,6 @@ where
 
                 if i == j {
                     if sum <= T::zero() {
-                        error!("CKF: Cholesky decomposition failed - negative diagonal element at ({},{}) = {:.6e}", i, j, KalmanScalar::to_f64(&sum));
                         return Err(KalmanError::SingularMatrix);
                     }
                     L[i * n + j] = sum.sqrt();
@@ -294,7 +293,6 @@ where
             format_state(&new_x, "state"),
             state_norm(&new_x)
         );
-        check_numerical_stability(&new_P, n, "CKF predict covariance");
 
         self.x = new_x;
         self.P = new_P;
@@ -310,11 +308,6 @@ where
         let num_points = 2 * n;
 
         if measurement.len() != m {
-            error!(
-                "CKF update: measurement dimension mismatch: expected {}x1, got {}x1",
-                m,
-                measurement.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (m, 1),
                 actual: (measurement.len(), 1),
@@ -453,7 +446,6 @@ where
             format_state(&self.x, "state"),
             state_norm(&self.x)
         );
-        check_numerical_stability(&self.P, n, "CKF update covariance");
 
         Ok(())
     }

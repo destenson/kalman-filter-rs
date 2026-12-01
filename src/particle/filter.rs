@@ -108,11 +108,6 @@ where
 
         // Validate dimensions
         if initial_mean.len() != state_dim {
-            error!(
-                "Particle Filter: initial mean dimension mismatch: expected {}x1, got {}x1",
-                state_dim,
-                initial_mean.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (state_dim, 1),
                 actual: (initial_mean.len(), 1),
@@ -337,8 +332,6 @@ where
             debug!("Particle Filter: Resampling completed, weights reset to uniform");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_resampling("pf", strategy_str);
-        } else {
-            error!("Particle Filter: Resampling failed");
         }
 
         result

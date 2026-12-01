@@ -141,11 +141,6 @@ where
 
         // Validate dimensions
         if initial_state.len() != n {
-            error!(
-                "EKF: Initial state dimension mismatch: expected {}x1, got {}x1",
-                n,
-                initial_state.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (n, 1),
                 actual: (initial_state.len(), 1),
@@ -169,8 +164,6 @@ where
                 actual: (measurement_noise.len() / m, m),
             });
         }
-
-        check_numerical_stability(&initial_covariance, n, "EKF initial covariance");
 
         debug!(
             "EKF initialized: {}",
@@ -270,20 +263,13 @@ where
             }
         }
 
-        // Check for divergence
+        #[cfg(feature = "prometheus-metrics")]
         let trace_val = (0..n)
             .map(|i| new_p[i * n + i])
             .fold(T::zero(), |a, b| a + b);
-        if trace_val > T::from(1e6).unwrap() {
-            warn!(
-                "EKF covariance trace is large: {:.6e}, filter may be diverging",
-                KalmanScalar::to_f64(&trace_val)
-            );
-        }
 
         self.P = new_p;
 
-        check_numerical_stability(&self.P, n, "EKF predicted covariance");
         debug!(
             "EKF predict complete: state_norm={:.6}",
             state_norm(&self.x)
@@ -309,11 +295,6 @@ where
         );
 
         if measurement.len() != m {
-            error!(
-                "EKF: Measurement dimension mismatch: expected {}, got {}",
-                m,
-                measurement.len()
-            );
             return Err(KalmanError::DimensionMismatch {
                 expected: (m, 1),
                 actual: (measurement.len(), 1),
@@ -366,8 +347,6 @@ where
         let s_inv = match KalmanFilter::<T>::invert_matrix(&s, m) {
             Ok(inv) => inv,
             Err(e) => {
-                error!("EKF: Failed to invert innovation covariance: {:?}", e);
-                check_numerical_stability(&s, m, "EKF innovation covariance (singular)");
                 return Err(e);
             }
         };
@@ -440,7 +419,6 @@ where
 
         self.P = new_p;
 
-        check_numerical_stability(&self.P, n, "EKF updated covariance");
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));
 
         Ok(())
