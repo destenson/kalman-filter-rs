@@ -15,15 +15,16 @@ exclude = ["/.github/", "/tarpaulin-report.html"]
 
 [features]
 default = ["std", "log"]
-std = ["alloc", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std"]
+std = ["alloc", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std", "nalgebra?/std", "serde?/std"]
 alloc = ["rand_distr/alloc"]
 # no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
 # (a global allocator is required) and uses `libm` for float math:
 # `cargo build --no-default-features --features libm`.
-# The particle and ensemble filters, the distributed, consensus and sparse
-# information filters, and the parallel, OpenCV, metrics and
-# tracing-subscriber features need `std`.
-libm = ["num-traits/libm"]
+# The `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features
+# work without `std`. The particle and ensemble filters, the distributed,
+# consensus and sparse information filters, and the `parallel`, `opencv`,
+# `prometheus-metrics` and `tracing-subscriber` features need `std`.
+libm = ["num-traits/libm", "nalgebra?/libm"]
 nalgebra = ["dep:nalgebra"]
 opencv = ["dep:opencv", "std"]
 parallel = ["rayon", "std"]
@@ -40,11 +41,11 @@ approx = { version = "0.5", default-features = false }
 num-traits = { version = "0.2", default-features = false }
 rand = { version = "0.8", default-features = false }
 rand_distr = { version = "0.4", default-features = false }
-nalgebra = { version = "0.34.1", optional = true }
+nalgebra = { version = "0.34.1", optional = true, default-features = false, features = ["macros", "alloc"] }
 opencv = { version = "0.95.1", optional = true }
 rayon = { version = "1.7", optional = true }
-serde = { version = "1.0", features = ["derive"], optional = true }
-adskalman = { version = "0.17.0", optional = true }
+serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
+adskalman = { version = "0.17.0", optional = true, default-features = false }
 log = { version = "0.4.28", optional = true }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"], optional = true }
 prometheus-client = { version = "0.24.0", optional = true }
@@ -57,6 +58,9 @@ prometheus-client = { version = "0.24.0", optional = true }
 approx = { version = "0.5", features = ["std"] }
 num-traits = { version = "0.2", features = ["std"] }
 rand = { version = "0.8", features = ["std", "std_rng"] }
+nalgebra = { version = "0.34.1", optional = true, features = ["std"] }
+serde = { version = "1.0", optional = true, features = ["std"] }
+adskalman = { version = "0.17.0", optional = true, features = ["std"] }
 
 
 [dev-dependencies]

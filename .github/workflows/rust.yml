@@ -26,5 +26,7 @@ jobs:
       run: rustup target add thumbv7em-none-eabihf
     - name: Build no_std
       run: cargo build --verbose --no-default-features --features libm --target thumbv7em-none-eabihf
-    - name: Build no_std with log
-      run: cargo build --verbose --no-default-features --features libm,log --target thumbv7em-none-eabihf
+    - name: Build no_std with every no_std-capable feature
+      run: cargo build --verbose --no-default-features --features libm,log,nalgebra,serde,adskalman,alloc,legacy --target thumbv7em-none-eabihf
+    - name: Run unit tests in no_std mode with every no_std-capable feature
+      run: cargo test --verbose --no-default-features --features libm,log,nalgebra,serde,adskalman,alloc,legacy --lib

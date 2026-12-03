@@ -142,7 +142,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
-| `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see below) |
+| `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see [`no_std`](#no_std) below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
@@ -159,7 +159,25 @@ The crate can run without the standard library, on `core` + `alloc` (a global al
 kalman_filters = { version = "1.1", default-features = false, features = ["libm"] }
 ```
 
-Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. The `log` feature works without `std`. `no_std` builds need Rust 1.81 or newer.
+Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.81 or newer.
+
+These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman`, `alloc` and `legacy`. For example:
+
+```toml
+[dependencies]
+kalman_filters = { version = "1.1", default-features = false, features = ["libm", "log", "nalgebra"] }
+```
+
+These need `std`, and turn it on when enabled:
+
+| Feature | Why it needs `std` |
+|---------|--------------------|
+| `parallel` | `rayon` needs operating-system threads |
+| `opencv` | Binds the system OpenCV C++ libraries |
+| `prometheus-metrics` | `prometheus-client` needs `std`, and the metrics use `std` timers and statics |
+| `tracing-subscriber` | `tracing-subscriber` needs `std` |
+
+The particle and ensemble filters (they draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
 
 Turning off the default features without turning on `libm` still builds with the standard library, with every filter available, as in 1.0.
 
