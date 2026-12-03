@@ -156,7 +156,7 @@ impl<T: KalmanScalar> DistributedInformationFilter<T> {
         }
 
         // Compute information contribution
-        let R_inv = crate::filter::KalmanFilter::<T>::invert_matrix(R, m)?;
+        let R_inv = crate::kernels::spd_inverse(R, m, "measurement noise")?;
 
         // H^T·R^-1
         let mut HtR_inv = vec![T::zero(); n * m];

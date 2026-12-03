@@ -66,7 +66,7 @@ impl<T: KalmanScalar> InformationFilterBuilder<T> {
 
         // Convert to information form using matrix inversion
         use crate::filter::KalmanFilter;
-        let Y = KalmanFilter::<T>::invert_matrix(&initial_covariance, state_dim)?;
+        let Y = crate::kernels::spd_inverse(&initial_covariance, state_dim, "initial covariance")?;
 
         // y = Y * x
         let mut y = vec![T::zero(); state_dim];

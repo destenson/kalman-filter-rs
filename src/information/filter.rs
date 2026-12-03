@@ -3,6 +3,7 @@
 
 use crate::prelude::*;
 
+use crate::kernels::spd_inverse;
 use crate::linalg::{axpy, dot_from};
 
 use crate::filter::KalmanFilter;
@@ -85,7 +86,7 @@ impl<T: KalmanScalar> InformationState<T> {
         );
 
         // Y = P^-1
-        let Y = KalmanFilter::<T>::invert_matrix(covariance, dim)?;
+        let Y = spd_inverse(covariance, dim, "covariance")?;
 
         // y = Y·x
         let mut y = vec![T::zero(); dim];
@@ -130,7 +131,7 @@ impl<T: KalmanScalar> InformationForm<T> for InformationState<T> {
         trace!("Information Filter: Recovering state from information form");
 
         // x = Y^-1 · y
-        let Y_inv = KalmanFilter::<T>::invert_matrix(&self.Y, self.dim)?;
+        let Y_inv = spd_inverse(&self.Y, self.dim, "information matrix")?;
         let mut state = vec![T::zero(); self.dim];
         for i in 0..self.dim {
             for j in 0..self.dim {
@@ -149,7 +150,7 @@ impl<T: KalmanScalar> InformationForm<T> for InformationState<T> {
         trace!("Information Filter: Recovering covariance from information matrix");
 
         // P = Y^-1
-        let cov = KalmanFilter::<T>::invert_matrix(&self.Y, self.dim)?;
+        let cov = spd_inverse(&self.Y, self.dim, "information matrix")?;
 
         Ok(cov)
     }
@@ -313,7 +314,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
         }
 
         // Step 3: Y_k|k-1 = P_pred^-1
-        let Y_pred = KalmanFilter::<T>::invert_matrix(&P_pred, n)?;
+        let Y_pred = spd_inverse(&P_pred, n, "predicted covariance")?;
 
         // Step 4: Compute y_k|k-1 = Y_k|k-1·F·Y_k-1^-1·y_k-1
         // The previous state x_k-1 = Y_k-1^-1·y_k-1 was recovered above.
@@ -378,7 +379,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
         );
 
         // Step 1: Compute R^-1
-        let R_inv = KalmanFilter::<T>::invert_matrix(&self.R, m)?;
+        let R_inv = spd_inverse(&self.R, m, "measurement noise")?;
 
         // Step 2: Compute H^T·R^-1·H
         // First compute H^T·R^-1
@@ -453,7 +454,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
             let m = z.len();
 
             // Compute R^-1
-            let R_inv = KalmanFilter::<T>::invert_matrix(R, m)?;
+            let R_inv = spd_inverse(R, m, "measurement noise")?;
 
             // Compute H^T·R^-1
             let mut HtR_inv = vec![T::zero(); n * m];
@@ -592,7 +593,12 @@ mod singular_information_tests {
 
         filter.update(&[3.0]).unwrap();
 
-        assert_eq!(filter.state.Y, vec![2.0, 0.0, 0.0, 0.0]);
-        assert_eq!(filter.state.y, vec![6.0, 0.0]);
+        let close = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-12);
+        assert!(
+            close(&filter.state.Y, &[2.0, 0.0, 0.0, 0.0]),
+            "{:?}",
+            filter.state.Y
+        );
+        assert!(close(&filter.state.y, &[6.0, 0.0]), "{:?}", filter.state.y);
     }
 }

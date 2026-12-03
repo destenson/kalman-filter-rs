@@ -3,6 +3,9 @@
 
 use crate::prelude::*;
 
+use crate::kernels::{
+    innovation, linear_update, linear_update_vec, mat_vec, propagate_covariance, UpdateScratch,
+};
 use crate::linalg::{
     all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, is_psd, mirror_upper,
     psd_to_working_precision, rel_tol, CholeskyError,
@@ -219,35 +222,12 @@ where
             trace!("Before predict: {}", format_state(&self.x, "x"));
         }
 
-        // x = F * x
+        // x = F * x, and P = F * P * F^T + Q, exactly symmetric.
         let mut new_x = vec![T::zero(); n];
-        for (i, xi) in new_x.iter_mut().enumerate() {
-            *xi = dot_from(T::zero(), &self.F[i * n..(i + 1) * n], &self.x[..n]);
-        }
-
-        // P = F * P * F^T + Q
-        // First compute F * P. The k loop sits outside the j loop so the inner
-        // loop walks rows of P and fp contiguously; each entry still sums over
-        // k in the same order.
+        mat_vec(&self.F, &self.x, n, &mut new_x);
         let mut fp = vec![T::zero(); n * n];
-        for i in 0..n {
-            let fp_i = &mut fp[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(fp_i, self.F[i * n + k], &self.P[k * n..(k + 1) * n]);
-            }
-        }
-
-        // Then compute (F * P) * F^T + Q on the upper triangle and mirror it,
-        // so P stays exactly symmetric.
-        let mut new_p = self.Q.clone();
-        for i in 0..n {
-            let fp_i = &fp[i * n..(i + 1) * n];
-            for j in i..n {
-                let ij = i * n + j;
-                new_p[ij] = dot_from(new_p[ij], fp_i, &self.F[j * n..(j + 1) * n]);
-            }
-        }
-        mirror_upper(&mut new_p, n);
+        let mut new_p = vec![T::zero(); n * n];
+        propagate_covariance(&self.F, &self.P, &self.Q, n, &mut fp, &mut new_p);
 
         // Never commit a non-finite estimate. `predict` cannot return
         // an error in 1.x, so the step is skipped and the error is logged.
@@ -307,11 +287,8 @@ where
         }
 
         // Innovation: y = z - H * x
-        let mut y = measurement.to_vec();
-        for (i, yi) in y.iter_mut().enumerate() {
-            let hx = dot_from(T::zero(), &self.H[i * n..(i + 1) * n], &self.x[..n]);
-            *yi = *yi - hx;
-        }
+        let mut y = vec![T::zero(); m];
+        innovation(measurement, &self.H, &self.x, n, &mut y);
 
         debug!("Innovation: {}", format_innovation(&y));
 
@@ -325,117 +302,13 @@ where
             KalmanScalar::to_f64(&norm_sq.sqrt())
         };
 
-        // H * P (m x n)
-        let mut hp = vec![T::zero(); m * n];
-        for i in 0..m {
-            let hp_i = &mut hp[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(hp_i, self.H[i * n + k], &self.P[k * n..(k + 1) * n]);
-            }
-        }
-
-        // Innovation covariance S = (H * P) * H^T + R, exactly symmetric.
-        let mut s = self.R.clone();
-        for i in 0..m {
-            let hp_i = &hp[i * n..(i + 1) * n];
-            for j in i..m {
-                let ij = i * m + j;
-                s[ij] = dot_from(s[ij], hp_i, &self.H[j * n..(j + 1) * n]);
-            }
-        }
-        mirror_upper(&mut s, m);
-
-        // Factor S = L L^T with a pivot test relative to each diagonal entry of
-        // S, so singularity is detected at any scale and a well-conditioned S
-        // is accepted at any scale. S is never inverted.
-        trace!("Factoring innovation covariance");
-        if let Err(e) = cholesky_in_place(&mut s, m, rel_tol::<T>(m)) {
-            #[cfg(feature = "prometheus-metrics")]
-            crate::metrics::record_error("kf", "singular_matrix");
-            return Err(match e {
-                CholeskyError::Singular => {
-                    debug!("Innovation covariance is singular");
-                    KalmanError::SingularMatrix
-                }
-                CholeskyError::NonFinite => {
-                    KalmanError::FilterDivergence("innovation covariance is not finite".to_string())
-                }
-            });
-        }
-
-        // K^T = S^-1 (H * P), by triangular solves (m x n).
-        let mut kt = hp;
-        cholesky_solve_rows(&s, &mut kt, m, n);
-
-        // x+ = x + K * y
-        let mut new_x = self.x.clone();
-        for j in 0..m {
-            axpy(&mut new_x[..n], y[j], &kt[j * n..(j + 1) * n]);
-        }
-
-        // A = I - K * H
-        let mut a = vec![T::zero(); n * n];
-        for i in 0..n {
-            a[i * n + i] = T::one();
-        }
-        for l in 0..m {
-            let h_l = &self.H[l * n..(l + 1) * n];
-            for i in 0..n {
-                axmy(&mut a[i * n..(i + 1) * n], kt[l * n + i], h_l);
-            }
-        }
-
-        // Joseph form: P+ = A P A^T + K R K^T, a sum of PSD terms.
-        let mut ap = vec![T::zero(); n * n];
-        for i in 0..n {
-            let ap_i = &mut ap[i * n..(i + 1) * n];
-            for l in 0..n {
-                axpy(ap_i, a[i * n + l], &self.P[l * n..(l + 1) * n]);
-            }
-        }
-        // R K^T (m x n)
-        let mut rkt = vec![T::zero(); m * n];
-        for i in 0..m {
-            let rkt_i = &mut rkt[i * n..(i + 1) * n];
-            for l in 0..m {
-                axpy(rkt_i, self.R[i * m + l], &kt[l * n..(l + 1) * n]);
-            }
-        }
-        let mut new_p = vec![T::zero(); n * n];
-        for i in 0..n {
-            let ap_i = &ap[i * n..(i + 1) * n];
-            for j in i..n {
-                let mut v = dot_from(T::zero(), ap_i, &a[j * n..(j + 1) * n]);
-                for l in 0..m {
-                    v = v + kt[l * n + i] * rkt[l * n + j];
-                }
-                new_p[i * n + j] = v;
-            }
-        }
-        mirror_upper(&mut new_p, n);
-
-        // Commit only a finite estimate with a covariance that is PSD to
-        // working precision.
-        if !all_finite(&new_x) || !all_finite(&new_p) {
-            #[cfg(feature = "prometheus-metrics")]
-            crate::metrics::record_error("kf", "divergence");
-            let what = if !all_finite(&new_x) {
-                "updated state"
-            } else {
-                "updated covariance"
-            };
-            return Err(KalmanError::FilterDivergence(format!(
-                "{} is not finite; the update was not applied",
-                what
-            )));
-        }
-        // `ap` is no longer needed, so the check reuses it as its work buffer.
-        if !psd_to_working_precision(&new_p, n, &mut ap) {
-            debug!("Innovation covariance is too ill-conditioned for a valid posterior covariance");
-            #[cfg(feature = "prometheus-metrics")]
-            crate::metrics::record_error("kf", "singular_matrix");
-            return Err(KalmanError::SingularMatrix);
-        }
+        // Kalman gain, state and Joseph-form covariance update, shared with
+        // the other filters.
+        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &self.H, &self.R, &y, n, m)
+            .map_err(|f| {
+                f.record("kf");
+                f.into_error()
+            })?;
 
         self.x = new_x;
         self.P = new_p;
@@ -601,38 +474,101 @@ where
         }
     }
 
-    /// Predict step: propagate state and covariance forward
+    /// Predict step: propagate state and covariance forward.
+    ///
+    /// Runs the same math as [`KalmanFilter::predict`] on stack storage, with
+    /// no heap allocation. A step that would produce a non-finite estimate is
+    /// not applied and is logged.
     pub fn predict(&mut self) {
-        // x = F * x
-        self.x = &self.F * &self.x;
+        // Row-major views: the column-major storage of Mᵀ is M in row-major
+        // order, which is the layout the shared kernels use.
+        let f = self.F.transpose();
+        let p = self.P.transpose();
+        let q = self.Q.transpose();
 
-        // P = F * P * F^T + Q
-        self.P = &self.F * &self.P * self.F.transpose() + &self.Q;
+        let mut new_x = SVector::<T, N>::zeros();
+        mat_vec(f.as_slice(), self.x.as_slice(), N, new_x.as_mut_slice());
+        let mut fp = SMatrix::<T, N, N>::zeros();
+        let mut new_p = SMatrix::<T, N, N>::zeros();
+        propagate_covariance(
+            f.as_slice(),
+            p.as_slice(),
+            q.as_slice(),
+            N,
+            fp.as_mut_slice(),
+            new_p.as_mut_slice(),
+        );
+
+        if !all_finite(new_x.as_slice()) || !all_finite(new_p.as_slice()) {
+            error!("Predict produced a non-finite state or covariance; the step was not applied");
+            return;
+        }
+
+        // new_p is exactly symmetric, so its storage order does not matter.
+        self.x = new_x;
+        self.P = new_p;
     }
 
-    /// Update step: incorporate measurement to correct state estimate
+    /// Update step: incorporate measurement to correct state estimate.
+    ///
+    /// Runs the same math as [`KalmanFilter::update`] (Cholesky solve with S
+    /// and the Joseph-form covariance update) on stack storage, with no heap
+    /// allocation. An update that would produce a non-finite estimate or a
+    /// covariance that is not PSD to working precision returns an error and
+    /// leaves the filter unchanged.
     pub fn update(&mut self, measurement: &SVector<T, M>) -> KalmanResult<()> {
+        if !all_finite(measurement.as_slice()) {
+            return Err(KalmanError::FilterDivergence(
+                "measurement is not finite".to_string(),
+            ));
+        }
+
+        // Row-major views, as in `predict`.
+        let h = self.H.transpose();
+        let p = self.P.transpose();
+        let r = self.R.transpose();
+
         // Innovation: y = z - H * x
-        let y = measurement - &self.H * &self.x;
+        let mut y = SVector::<T, M>::zeros();
+        innovation(
+            measurement.as_slice(),
+            h.as_slice(),
+            self.x.as_slice(),
+            N,
+            y.as_mut_slice(),
+        );
 
-        // Innovation covariance: S = H * P * H^T + R
-        let S = &self.H * &self.P * self.H.transpose() + &self.R;
+        // Scratch on the stack; each buffer is used only as a flat slice.
+        let mut hp = SMatrix::<T, M, N>::zeros();
+        let mut s = SMatrix::<T, M, M>::zeros();
+        let mut a = SMatrix::<T, N, N>::zeros();
+        let mut ap = SMatrix::<T, N, N>::zeros();
+        let mut rkt = SMatrix::<T, M, N>::zeros();
+        let mut new_x = SVector::<T, N>::zeros();
+        let mut new_p = SMatrix::<T, N, N>::zeros();
+        linear_update(
+            self.x.as_slice(),
+            p.as_slice(),
+            h.as_slice(),
+            r.as_slice(),
+            y.as_slice(),
+            N,
+            M,
+            UpdateScratch {
+                hp: hp.as_mut_slice(),
+                s: s.as_mut_slice(),
+                a: a.as_mut_slice(),
+                ap: ap.as_mut_slice(),
+                rkt: rkt.as_mut_slice(),
+            },
+            new_x.as_mut_slice(),
+            new_p.as_mut_slice(),
+        )
+        .map_err(|f| f.into_error())?;
 
-        // Check if S is invertible
-        let S_inv = S.try_inverse().ok_or(KalmanError::SingularMatrix)?;
-
-        // Kalman gain: K = P * H^T * S^-1
-        let K = &self.P * self.H.transpose() * S_inv;
-
-        // State update: x = x + K * y
-        self.x = &self.x + &K * y;
-
-        // Covariance update: P = (I - K * H) * P
-        let I = SMatrix::<T, N, N>::identity();
-        self.P = (I - &K * &self.H) * &self.P;
-
-        // Ensure symmetry and positive semi-definiteness
-        self.P = (&self.P + self.P.transpose()) * T::from(0.5).unwrap();
+        // new_p is exactly symmetric, so its storage order does not matter.
+        self.x = new_x;
+        self.P = new_p;
 
         Ok(())
     }

@@ -72,6 +72,7 @@ pub mod error;
 pub mod extended;
 pub mod filter;
 pub mod information;
+mod kernels;
 mod linalg;
 pub mod logging;
 

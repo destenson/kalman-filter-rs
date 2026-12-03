@@ -23,6 +23,10 @@
 
 use crate::prelude::*;
 
+use crate::kernels::{
+    points_cross_covariance, points_mean, sigma_update, spd_sqrt, spread_points, symmetrize,
+    transform_points,
+};
 use crate::linalg::{axpy, dot_from};
 
 use crate::filter::KalmanFilter;
@@ -178,20 +182,8 @@ where
         );
 
         // Compute matrix square root of P using Cholesky decomposition
-        let L = self.cholesky_decomposition(&self.P)?;
-
-        // Generate cubature points
-        for i in 0..n {
-            // Positive direction: x + √n * L * eᵢ
-            for j in 0..n {
-                self.cubature_points[j * (2 * n) + i] = self.x[j] + sqrt_n * L[j * n + i];
-            }
-
-            // Negative direction: x - √n * L * eᵢ
-            for j in 0..n {
-                self.cubature_points[j * (2 * n) + n + i] = self.x[j] - sqrt_n * L[j * n + i];
-            }
-        }
+        let L = spd_sqrt(&self.P, n)?;
+        spread_points(&self.x, &L, n, sqrt_n, false, &mut self.cubature_points);
 
         trace!(
             "CKF: Generated cubature points around {}",
@@ -199,34 +191,6 @@ where
         );
 
         Ok(())
-    }
-
-    /// Cholesky decomposition for matrix square root
-    fn cholesky_decomposition(&self, matrix: &[T]) -> KalmanResult<Vec<T>> {
-        let n = self.state_dim;
-        let mut L = vec![T::zero(); n * n];
-
-        for i in 0..n {
-            for j in 0..=i {
-                let mut sum = matrix[i * n + j];
-
-                for k in 0..j {
-                    sum = sum - L[i * n + k] * L[j * n + k];
-                }
-
-                if i == j {
-                    if sum <= T::zero() {
-                        debug!("CKF: Cholesky decomposition failed - negative diagonal element at ({},{}) = {:.6e}", i, j, KalmanScalar::to_f64(&sum));
-                        return Err(KalmanError::SingularMatrix);
-                    }
-                    L[i * n + j] = sum.sqrt();
-                } else {
-                    L[i * n + j] = sum / L[j * n + j];
-                }
-            }
-        }
-
-        Ok(L)
     }
 
     /// Predict step: propagate state and covariance using cubature points
@@ -243,57 +207,25 @@ where
         // Generate cubature points
         self.generate_cubature_points()?;
 
-        // Propagate cubature points through nonlinear state transition
-        let mut transformed_points = vec![T::zero(); n * num_points];
-        // Scratch reused for every point (each pass overwrites it).
-        let mut point_state = vec![T::zero(); n];
-        for i in 0..num_points {
-            for j in 0..n {
-                point_state[j] = self.cubature_points[j * num_points + i];
-            }
-
-            let transformed =
-                self.system
-                    .state_transition(&point_state, self.control.as_deref(), self.dt);
-
-            for j in 0..n {
-                transformed_points[j * num_points + i] = transformed[j];
-            }
-        }
-
-        // Compute predicted mean
-        let mut new_x = vec![T::zero(); n];
-        for i in 0..num_points {
-            for j in 0..n {
-                new_x[j] = new_x[j] + self.weight * transformed_points[j * num_points + i];
-            }
-        }
-
-        // Compute predicted covariance
-        let mut new_P = self.Q.clone();
-        // Scratch reused for every point (each pass overwrites it).
-        let mut diff = vec![T::zero(); n];
-        for i in 0..num_points {
-            for j in 0..n {
-                diff[j] = transformed_points[j * num_points + i] - new_x[j];
-            }
-
-            for j in 0..n {
-                let wd = self.weight * diff[j];
-                for k in 0..n {
-                    new_P[j * n + k] = new_P[j * n + k] + wd * diff[k];
-                }
-            }
-        }
-
-        // Ensure symmetry
-        for i in 0..n {
-            for j in i + 1..n {
-                let avg = (new_P[i * n + j] + new_P[j * n + i]) * T::from(0.5).unwrap();
-                new_P[i * n + j] = avg;
-                new_P[j * n + i] = avg;
-            }
-        }
+        // Propagate the points through the state transition, then take their
+        // weighted mean and covariance (plus Q), exactly symmetric.
+        let transformed = transform_points(&self.cubature_points, n, num_points, n, |point| {
+            self.system
+                .state_transition(point, self.control.as_deref(), self.dt)
+        });
+        let new_x = points_mean(&transformed, n, num_points, |_| self.weight);
+        let mut new_P = points_cross_covariance(
+            &transformed,
+            &new_x,
+            n,
+            &transformed,
+            &new_x,
+            n,
+            num_points,
+            |_| self.weight,
+            Some(&self.Q),
+        );
+        symmetrize(&mut new_P, n);
 
         debug!(
             "CKF predict: {} posterior={:.4}",
@@ -303,7 +235,7 @@ where
 
         self.x = new_x;
         self.P = new_P;
-        self.cubature_points = transformed_points;
+        self.cubature_points = transformed;
 
         Ok(())
     }
@@ -323,132 +255,30 @@ where
 
         debug!("CKF update: {}", format_state(measurement, "measurement"));
 
-        // Transform cubature points through measurement function
-        let mut measurement_points = vec![T::zero(); m * num_points];
-        // Scratch reused for every point (each pass overwrites it).
-        let mut point_state = vec![T::zero(); n];
-        for i in 0..num_points {
-            for j in 0..n {
-                point_state[j] = self.cubature_points[j * num_points + i];
-            }
-
-            let transformed = self.system.measurement(&point_state);
-
-            for j in 0..m {
-                measurement_points[j * num_points + i] = transformed[j];
-            }
-        }
-
-        // Compute predicted measurement mean
-        let mut z_pred = vec![T::zero(); m];
-        for i in 0..num_points {
-            for j in 0..m {
-                z_pred[j] = z_pred[j] + self.weight * measurement_points[j * num_points + i];
-            }
-        }
-
-        // Compute innovation covariance S = Pzz + R
-        let mut S = self.R.clone();
-        // Scratch reused for every point (each pass overwrites it).
-        let mut diff = vec![T::zero(); m];
-        for i in 0..num_points {
-            for j in 0..m {
-                diff[j] = measurement_points[j * num_points + i] - z_pred[j];
-            }
-
-            for j in 0..m {
-                let wd = self.weight * diff[j];
-                for k in 0..m {
-                    S[j * m + k] = S[j * m + k] + wd * diff[k];
-                }
-            }
-        }
-
-        // Compute cross-covariance Pxz
-        let mut Pxz = vec![T::zero(); n * m];
-        // Scratch reused for every point (each pass overwrites it).
-        let mut x_diff = vec![T::zero(); n];
-        let mut z_diff = vec![T::zero(); m];
-        for i in 0..num_points {
-            for j in 0..n {
-                x_diff[j] = self.cubature_points[j * num_points + i] - self.x[j];
-            }
-            for j in 0..m {
-                z_diff[j] = measurement_points[j * num_points + i] - z_pred[j];
-            }
-
-            for j in 0..n {
-                let wd = self.weight * x_diff[j];
-                for k in 0..m {
-                    Pxz[j * m + k] = Pxz[j * m + k] + wd * z_diff[k];
-                }
-            }
-        }
-
-        // Compute Kalman gain K = Pxz * S^-1
-        let S_inv = KalmanFilter::<T>::invert_matrix(&S, m)?;
-        let mut K = vec![T::zero(); n * m];
-        for i in 0..n {
-            let out_i = &mut K[i * m..(i + 1) * m];
-            for k in 0..m {
-                axpy(out_i, Pxz[i * m + k], &S_inv[k * m..(k + 1) * m]);
-            }
-        }
-
-        // Innovation y = z - z_pred
-        let mut y = vec![T::zero(); m];
-        for i in 0..m {
-            y[i] = measurement[i] - z_pred[i];
-        }
+        // Map the predicted points through the measurement function, then
+        // apply the shared sigma-point update (Cholesky solve with S).
+        let z_points = transform_points(&self.cubature_points, n, num_points, m, |point| {
+            self.system.measurement(point)
+        });
+        let (new_x, new_P, y) = sigma_update(
+            &self.x,
+            &self.P,
+            &self.cubature_points,
+            &z_points,
+            &self.R,
+            measurement,
+            n,
+            m,
+            num_points,
+            |_| self.weight,
+            |_| self.weight,
+        )
+        .map_err(|f| f.into_error())?;
 
         debug!("CKF update: {}", format_innovation(&y));
-        trace!(
-            "CKF update: predicted measurement {}",
-            format_state(&z_pred, "z_pred")
-        );
 
-        // State update: x = x + K * y
-        for i in 0..n {
-            for j in 0..m {
-                self.x[i] = self.x[i] + K[i * m + j] * y[j];
-            }
-        }
-
-        // Covariance update: P = P - K * S * K^T
-        // First compute K * S
-        let mut KS = vec![T::zero(); n * m];
-        for i in 0..n {
-            let out_i = &mut KS[i * m..(i + 1) * m];
-            for k in 0..m {
-                axpy(out_i, K[i * m + k], &S[k * m..(k + 1) * m]);
-            }
-        }
-
-        // Then compute K * S * K^T
-        let mut KSKT = vec![T::zero(); n * n];
-        for i in 0..n {
-            let a_i = &KS[i * m..(i + 1) * m];
-            for j in 0..n {
-                let ij = i * n + j;
-                KSKT[ij] = dot_from(KSKT[ij], a_i, &K[j * m..(j + 1) * m]);
-            }
-        }
-
-        // Update P
-        for i in 0..n {
-            for j in 0..n {
-                self.P[i * n + j] = self.P[i * n + j] - KSKT[i * n + j];
-            }
-        }
-
-        // Ensure symmetry
-        for i in 0..n {
-            for j in i + 1..n {
-                let avg = (self.P[i * n + j] + self.P[j * n + i]) * T::from(0.5).unwrap();
-                self.P[i * n + j] = avg;
-                self.P[j * n + i] = avg;
-            }
-        }
+        self.x = new_x;
+        self.P = new_P;
 
         debug!(
             "CKF update: {} posterior={:.4}",
