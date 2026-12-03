@@ -519,27 +519,32 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     // P - K Pxzᵀ and P - K S Kᵀ, but an error in K enters it only to second
     // order, so a K rounded by the Cholesky solve does not cancel the
     // posterior variance to zero or below when R is tiny.
-    // First KS = K S (n x m), with K = (Kᵀ)ᵀ.
-    let mut ks = vec![T::zero(); n * m];
-    for i in 0..n {
-        for l in 0..m {
-            let mut v = T::zero();
-            for k in 0..m {
-                v = v + kt[k * n + i] * s_full[k * m + l];
-            }
-            ks[i * m + l] = v;
+    //
+    // It is evaluated as (P - Pxz Kᵀ) + K D with D = S Kᵀ - Pzx, which is
+    // the same expression regrouped. D is only the residual of the solve,
+    // so the two cross terms are never added together and no intermediate
+    // is much larger than P, Pxz or S: the update does not overflow when the
+    // posterior is representable.
+    // D = S Kᵀ - Pzx (m x n).
+    let mut d = vec![T::zero(); m * n];
+    for l in 0..m {
+        let d_l = &mut d[l * n..(l + 1) * n];
+        for k in 0..m {
+            axpy(d_l, s_full[l * m + k], &kt[k * n..(k + 1) * n]);
         }
+        axmy(d_l, T::one(), &pzx[l * n..(l + 1) * n]);
     }
     let mut new_p = p[..n * n].to_vec();
     for i in 0..n {
         for j in i..n {
-            let mut ksk = T::zero();
-            let mut cross = T::zero();
+            let mut v = new_p[i * n + j];
             for l in 0..m {
-                ksk = ksk + ks[i * m + l] * kt[l * n + j];
-                cross = cross + kt[l * n + i] * pzx[l * n + j] + pzx[l * n + i] * kt[l * n + j];
+                v = v - pzx[l * n + i] * kt[l * n + j];
             }
-            new_p[i * n + j] = new_p[i * n + j] - cross + ksk;
+            for l in 0..m {
+                v = v + kt[l * n + i] * d[l * n + j];
+            }
+            new_p[i * n + j] = v;
         }
     }
     mirror_upper(&mut new_p, n);
