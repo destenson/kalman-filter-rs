@@ -114,7 +114,7 @@ pub fn matrix_condition_estimate<T: KalmanScalar>(matrix: &[T], size: usize) -> 
     for i in 0..size {
         let idx = i * size + i;
         if idx < matrix.len() {
-            let val = KalmanScalar::to_f64(&matrix[idx]).abs();
+            let val = num_traits::Float::abs(KalmanScalar::to_f64(&matrix[idx]));
             if val < min_diag && val > 0.0f64 {
                 min_diag = val;
             }
@@ -134,7 +134,7 @@ pub fn is_near_singular<T: KalmanScalar>(matrix: &[T], size: usize, epsilon: f64
     for i in 0..size {
         let idx = i * size + i;
         if idx < matrix.len() {
-            let val = KalmanScalar::to_f64(&matrix[idx]).abs();
+            let val = num_traits::Float::abs(KalmanScalar::to_f64(&matrix[idx]));
             if val < epsilon {
                 return true;
             }
