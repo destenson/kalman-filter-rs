@@ -4,7 +4,7 @@
 use crate::prelude::*;
 
 use crate::linalg::{
-    all_finite, cholesky_in_place, cholesky_solve_rows, is_psd, mirror_upper,
+    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, is_psd, mirror_upper,
     psd_to_working_precision, rel_tol, CholeskyError,
 };
 use crate::logging::{
@@ -221,20 +221,19 @@ where
 
         // x = F * x
         let mut new_x = vec![T::zero(); n];
-        for i in 0..n {
-            for j in 0..n {
-                new_x[i] = new_x[i] + self.F[i * n + j] * self.x[j];
-            }
+        for (i, xi) in new_x.iter_mut().enumerate() {
+            *xi = dot_from(T::zero(), &self.F[i * n..(i + 1) * n], &self.x[..n]);
         }
 
         // P = F * P * F^T + Q
-        // First compute F * P
+        // First compute F * P. The k loop sits outside the j loop so the inner
+        // loop walks rows of P and fp contiguously; each entry still sums over
+        // k in the same order.
         let mut fp = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for k in 0..n {
-                    fp[i * n + j] = fp[i * n + j] + self.F[i * n + k] * self.P[k * n + j];
-                }
+            let fp_i = &mut fp[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(fp_i, self.F[i * n + k], &self.P[k * n..(k + 1) * n]);
             }
         }
 
@@ -242,10 +241,10 @@ where
         // so P stays exactly symmetric.
         let mut new_p = self.Q.clone();
         for i in 0..n {
+            let fp_i = &fp[i * n..(i + 1) * n];
             for j in i..n {
-                for k in 0..n {
-                    new_p[i * n + j] = new_p[i * n + j] + fp[i * n + k] * self.F[j * n + k];
-                }
+                let ij = i * n + j;
+                new_p[ij] = dot_from(new_p[ij], fp_i, &self.F[j * n..(j + 1) * n]);
             }
         }
         mirror_upper(&mut new_p, n);
@@ -309,12 +308,9 @@ where
 
         // Innovation: y = z - H * x
         let mut y = measurement.to_vec();
-        for i in 0..m {
-            let mut hx = T::zero();
-            for j in 0..n {
-                hx = hx + self.H[i * n + j] * self.x[j];
-            }
-            y[i] = y[i] - hx;
+        for (i, yi) in y.iter_mut().enumerate() {
+            let hx = dot_from(T::zero(), &self.H[i * n..(i + 1) * n], &self.x[..n]);
+            *yi = *yi - hx;
         }
 
         debug!("Innovation: {}", format_innovation(&y));
@@ -332,20 +328,19 @@ where
         // H * P (m x n)
         let mut hp = vec![T::zero(); m * n];
         for i in 0..m {
-            for j in 0..n {
-                for k in 0..n {
-                    hp[i * n + j] = hp[i * n + j] + self.H[i * n + k] * self.P[k * n + j];
-                }
+            let hp_i = &mut hp[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(hp_i, self.H[i * n + k], &self.P[k * n..(k + 1) * n]);
             }
         }
 
         // Innovation covariance S = (H * P) * H^T + R, exactly symmetric.
         let mut s = self.R.clone();
         for i in 0..m {
+            let hp_i = &hp[i * n..(i + 1) * n];
             for j in i..m {
-                for k in 0..n {
-                    s[i * m + j] = s[i * m + j] + hp[i * n + k] * self.H[j * n + k];
-                }
+                let ij = i * m + j;
+                s[ij] = dot_from(s[ij], hp_i, &self.H[j * n..(j + 1) * n]);
             }
         }
         mirror_upper(&mut s, m);
@@ -375,9 +370,7 @@ where
         // x+ = x + K * y
         let mut new_x = self.x.clone();
         for j in 0..m {
-            for i in 0..n {
-                new_x[i] = new_x[i] + kt[j * n + i] * y[j];
-            }
+            axpy(&mut new_x[..n], y[j], &kt[j * n..(j + 1) * n]);
         }
 
         // A = I - K * H
@@ -386,39 +379,33 @@ where
             a[i * n + i] = T::one();
         }
         for l in 0..m {
+            let h_l = &self.H[l * n..(l + 1) * n];
             for i in 0..n {
-                let k_il = kt[l * n + i];
-                for j in 0..n {
-                    a[i * n + j] = a[i * n + j] - k_il * self.H[l * n + j];
-                }
+                axmy(&mut a[i * n..(i + 1) * n], kt[l * n + i], h_l);
             }
         }
 
         // Joseph form: P+ = A P A^T + K R K^T, a sum of PSD terms.
         let mut ap = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for l in 0..n {
-                    ap[i * n + j] = ap[i * n + j] + a[i * n + l] * self.P[l * n + j];
-                }
+            let ap_i = &mut ap[i * n..(i + 1) * n];
+            for l in 0..n {
+                axpy(ap_i, a[i * n + l], &self.P[l * n..(l + 1) * n]);
             }
         }
         // R K^T (m x n)
         let mut rkt = vec![T::zero(); m * n];
         for i in 0..m {
-            for j in 0..n {
-                for l in 0..m {
-                    rkt[i * n + j] = rkt[i * n + j] + self.R[i * m + l] * kt[l * n + j];
-                }
+            let rkt_i = &mut rkt[i * n..(i + 1) * n];
+            for l in 0..m {
+                axpy(rkt_i, self.R[i * m + l], &kt[l * n..(l + 1) * n]);
             }
         }
         let mut new_p = vec![T::zero(); n * n];
         for i in 0..n {
+            let ap_i = &ap[i * n..(i + 1) * n];
             for j in i..n {
-                let mut v = T::zero();
-                for l in 0..n {
-                    v = v + ap[i * n + l] * a[j * n + l];
-                }
+                let mut v = dot_from(T::zero(), ap_i, &a[j * n..(j + 1) * n]);
                 for l in 0..m {
                     v = v + kt[l * n + i] * rkt[l * n + j];
                 }
@@ -442,7 +429,8 @@ where
                 what
             )));
         }
-        if !psd_to_working_precision(&new_p, n) {
+        // `ap` is no longer needed, so the check reuses it as its work buffer.
+        if !psd_to_working_precision(&new_p, n, &mut ap) {
             debug!("Innovation covariance is too ill-conditioned for a valid posterior covariance");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "singular_matrix");
@@ -533,15 +521,24 @@ where
                 inv[i * size + j] = inv[i * size + j] / pivot;
             }
 
-            // Eliminate column
-            for j in 0..size {
-                if i != j {
-                    let factor = a[j * size + i];
-                    for k in 0..size {
-                        a[j * size + k] = a[j * size + k] - factor * a[i * size + k];
-                        inv[j * size + k] = inv[j * size + k] - factor * inv[i * size + k];
-                    }
-                }
+            // Eliminate column. Row i is not changed here, so it is split off
+            // from the other rows and they are updated by slice.
+            let (a_above, a_rest) = a.split_at_mut(i * size);
+            let (a_i, a_below) = a_rest.split_at_mut(size);
+            let (inv_above, inv_rest) = inv.split_at_mut(i * size);
+            let (inv_i, inv_below) = inv_rest.split_at_mut(size);
+            let others = a_above
+                .chunks_exact_mut(size)
+                .chain(a_below.chunks_exact_mut(size))
+                .zip(
+                    inv_above
+                        .chunks_exact_mut(size)
+                        .chain(inv_below.chunks_exact_mut(size)),
+                );
+            for (a_j, inv_j) in others {
+                let factor = a_j[i];
+                axmy(a_j, factor, a_i);
+                axmy(inv_j, factor, inv_i);
             }
         }
 

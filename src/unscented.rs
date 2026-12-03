@@ -51,6 +51,8 @@
 
 use crate::prelude::*;
 
+use crate::linalg::{axpy, dot_from};
+
 use crate::filter::KalmanFilter;
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
@@ -343,8 +345,9 @@ where
 
         // Propagate sigma points through nonlinear state transition
         let mut transformed_sigma = vec![T::zero(); n * num_sigma];
+        // Scratch reused for every point (each pass overwrites it).
+        let mut sigma_state = vec![T::zero(); n];
         for i in 0..num_sigma {
-            let mut sigma_state = vec![T::zero(); n];
             for j in 0..n {
                 sigma_state[j] = self.sigma_points[j * num_sigma + i];
             }
@@ -368,15 +371,17 @@ where
 
         // Compute predicted covariance
         let mut new_P = self.Q.clone();
+        // Scratch reused for every point (each pass overwrites it).
+        let mut diff = vec![T::zero(); n];
         for i in 0..num_sigma {
-            let mut diff = vec![T::zero(); n];
             for j in 0..n {
                 diff[j] = transformed_sigma[j * num_sigma + i] - new_x[j];
             }
 
             for j in 0..n {
+                let wd = self.weights_cov[i] * diff[j];
                 for k in 0..n {
-                    new_P[j * n + k] = new_P[j * n + k] + self.weights_cov[i] * diff[j] * diff[k];
+                    new_P[j * n + k] = new_P[j * n + k] + wd * diff[k];
                 }
             }
         }
@@ -438,8 +443,9 @@ where
 
         // Transform sigma points through measurement function
         let mut measurement_sigma = vec![T::zero(); m * num_sigma];
+        // Scratch reused for every point (each pass overwrites it).
+        let mut sigma_state = vec![T::zero(); n];
         for i in 0..num_sigma {
-            let mut sigma_state = vec![T::zero(); n];
             for j in 0..n {
                 sigma_state[j] = self.sigma_points[j * num_sigma + i];
             }
@@ -461,25 +467,27 @@ where
 
         // Compute innovation covariance S = Pzz + R
         let mut S = self.R.clone();
+        // Scratch reused for every point (each pass overwrites it).
+        let mut diff = vec![T::zero(); m];
         for i in 0..num_sigma {
-            let mut diff = vec![T::zero(); m];
             for j in 0..m {
                 diff[j] = measurement_sigma[j * num_sigma + i] - z_pred[j];
             }
 
             for j in 0..m {
+                let wd = self.weights_cov[i] * diff[j];
                 for k in 0..m {
-                    S[j * m + k] = S[j * m + k] + self.weights_cov[i] * diff[j] * diff[k];
+                    S[j * m + k] = S[j * m + k] + wd * diff[k];
                 }
             }
         }
 
         // Compute cross-covariance Pxz
         let mut Pxz = vec![T::zero(); n * m];
+        // Scratch reused for every point (each pass overwrites it).
+        let mut x_diff = vec![T::zero(); n];
+        let mut z_diff = vec![T::zero(); m];
         for i in 0..num_sigma {
-            let mut x_diff = vec![T::zero(); n];
-            let mut z_diff = vec![T::zero(); m];
-
             for j in 0..n {
                 x_diff[j] = self.sigma_points[j * num_sigma + i] - self.x[j];
             }
@@ -488,8 +496,9 @@ where
             }
 
             for j in 0..n {
+                let wd = self.weights_cov[i] * x_diff[j];
                 for k in 0..m {
-                    Pxz[j * m + k] = Pxz[j * m + k] + self.weights_cov[i] * x_diff[j] * z_diff[k];
+                    Pxz[j * m + k] = Pxz[j * m + k] + wd * z_diff[k];
                 }
             }
         }
@@ -498,10 +507,9 @@ where
         let S_inv = KalmanFilter::<T>::invert_matrix(&S, m)?;
         let mut K = vec![T::zero(); n * m];
         for i in 0..n {
-            for j in 0..m {
-                for k in 0..m {
-                    K[i * m + j] = K[i * m + j] + Pxz[i * m + k] * S_inv[k * m + j];
-                }
+            let out_i = &mut K[i * m..(i + 1) * m];
+            for k in 0..m {
+                axpy(out_i, Pxz[i * m + k], &S_inv[k * m..(k + 1) * m]);
             }
         }
 
@@ -538,20 +546,19 @@ where
         // First compute K * S
         let mut KS = vec![T::zero(); n * m];
         for i in 0..n {
-            for j in 0..m {
-                for k in 0..m {
-                    KS[i * m + j] = KS[i * m + j] + K[i * m + k] * S[k * m + j];
-                }
+            let out_i = &mut KS[i * m..(i + 1) * m];
+            for k in 0..m {
+                axpy(out_i, K[i * m + k], &S[k * m..(k + 1) * m]);
             }
         }
 
         // Then compute K * S * K^T
         let mut KSKT = vec![T::zero(); n * n];
         for i in 0..n {
+            let a_i = &KS[i * m..(i + 1) * m];
             for j in 0..n {
-                for k in 0..m {
-                    KSKT[i * n + j] = KSKT[i * n + j] + KS[i * m + k] * K[j * m + k];
-                }
+                let ij = i * n + j;
+                KSKT[ij] = dot_from(KSKT[ij], a_i, &K[j * m..(j + 1) * m]);
             }
         }
 
