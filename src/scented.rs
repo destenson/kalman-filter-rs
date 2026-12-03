@@ -394,4 +394,70 @@ mod tests {
         // Check cubature weight is 1/(2n) = 1/4 for 2D system
         assert!((ckf.weight - 0.25).abs() < 1e-10);
     }
+
+    /// Scalar identity system, for checking the covariance update alone.
+    struct Identity1D;
+
+    impl<T: KalmanScalar> NonlinearSystem<T> for Identity1D {
+        fn state_transition(&self, state: &[T], _control: Option<&[T]>, _dt: T) -> Vec<T> {
+            state.to_vec()
+        }
+        fn measurement(&self, state: &[T]) -> Vec<T> {
+            state.to_vec()
+        }
+        fn state_jacobian(&self, _state: &[T], _control: Option<&[T]>, _dt: T) -> Vec<T> {
+            unreachable!("CKF doesn't need Jacobians")
+        }
+        fn measurement_jacobian(&self, _state: &[T]) -> Vec<T> {
+            unreachable!("CKF doesn't need Jacobians")
+        }
+        fn state_dim(&self) -> usize {
+            1
+        }
+        fn measurement_dim(&self) -> usize {
+            1
+        }
+    }
+
+    /// With a tiny R in f32, the posterior variance must stay positive
+    /// (about R) so the next predict can spread its points (PR #8 review).
+    #[test]
+    fn test_ckf_tiny_measurement_noise_f32_keeps_variance() {
+        let mut ckf = CubatureKalmanFilter::<f32, _>::initialize(
+            Identity1D,
+            vec![0.0],
+            vec![1.0],
+            vec![0.0],
+            vec![1e-7],
+            1.0,
+            None,
+        )
+        .unwrap();
+        ckf.predict().unwrap();
+        ckf.update(&[0.0]).unwrap();
+        assert!(ckf.covariance()[0] > 0.0, "P = {}", ckf.covariance()[0]);
+        ckf.predict().unwrap();
+    }
+
+    /// With Q and R far below P in f64, the update must not commit a
+    /// negative variance (PR #8 review).
+    #[test]
+    fn test_ckf_tiny_noise_f64_never_commits_negative_variance() {
+        let mut ckf = CubatureKalmanFilter::<f64, _>::initialize(
+            Identity1D,
+            vec![0.0],
+            vec![0.01],
+            vec![1e-20],
+            vec![1e-20],
+            1.0,
+            None,
+        )
+        .unwrap();
+        ckf.predict().unwrap();
+        let before = ckf.covariance()[0];
+        match ckf.update(&[0.0]) {
+            Ok(()) => assert!(ckf.covariance()[0] >= 0.0, "P = {}", ckf.covariance()[0]),
+            Err(_) => assert_eq!(ckf.covariance()[0], before),
+        }
+    }
 }
