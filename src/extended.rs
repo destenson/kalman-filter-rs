@@ -60,6 +60,7 @@
 use crate::prelude::*;
 
 use crate::filter::KalmanFilter;
+use crate::kernels::{linear_update_vec, propagate_covariance};
 use crate::linalg::{all_finite, axpy, dot_from};
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
@@ -242,27 +243,10 @@ where
             trace!("EKF state Jacobian: {}", format_matrix(&F, n, n, "F"));
         }
 
-        // P = F * P * F^T + Q
-        // First compute F * P
-        // (k outside j, so the inner loop walks rows contiguously; each entry
-        // still sums over k in the same order)
+        // P = F * P * F^T + Q, exactly symmetric (shared with the linear filter)
         let mut fp = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut fp[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(out_i, F[i * n + k], &self.P[k * n..(k + 1) * n]);
-            }
-        }
-
-        // Then compute (F * P) * F^T + Q
-        let mut new_p = self.Q.clone();
-        for i in 0..n {
-            let a_i = &fp[i * n..(i + 1) * n];
-            for j in 0..n {
-                let ij = i * n + j;
-                new_p[ij] = dot_from(new_p[ij], a_i, &F[j * n..(j + 1) * n]);
-            }
-        }
+        let mut new_p = vec![T::zero(); n * n];
+        propagate_covariance(&F, &self.P, &self.Q, n, &mut fp, &mut new_p);
 
         // Never commit a non-finite estimate. `predict` cannot return an
         // error in 1.x, so the step is skipped and an error is logged.
@@ -314,6 +298,13 @@ where
             });
         }
 
+        // Reject non-finite measurements, as the linear filter does.
+        if !all_finite(measurement) {
+            return Err(KalmanError::FilterDivergence(
+                "measurement is not finite".to_string(),
+            ));
+        }
+
         // Predicted measurement from nonlinear function
         let h_x = self.system.measurement(&self.x);
 
@@ -334,98 +325,12 @@ where
             _ => self.system.measurement_jacobian(&self.x),
         };
 
-        // Innovation covariance: S = H * P * H^T + R
-        // First compute H * P
-        let mut hp = vec![T::zero(); m * n];
-        for i in 0..m {
-            let out_i = &mut hp[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(out_i, H[i * n + k], &self.P[k * n..(k + 1) * n]);
-            }
-        }
+        // Kalman gain, state and Joseph-form covariance update, shared with
+        // the linear filter.
+        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &H, &self.R, &y, n, m)
+            .map_err(|f| f.into_error())?;
 
-        // Then compute S = (H * P) * H^T + R
-        let mut s = self.R.clone();
-        for i in 0..m {
-            let a_i = &hp[i * n..(i + 1) * n];
-            for j in 0..m {
-                let ij = i * m + j;
-                s[ij] = dot_from(s[ij], a_i, &H[j * n..(j + 1) * n]);
-            }
-        }
-
-        // Invert S
-        trace!("EKF: Computing innovation covariance inverse");
-        let s_inv = match KalmanFilter::<T>::invert_matrix(&s, m) {
-            Ok(inv) => inv,
-            Err(e) => {
-                return Err(e);
-            }
-        };
-
-        // Kalman gain: K = P * H^T * S^-1
-        // First compute P * H^T
-        let mut ph_t = vec![T::zero(); n * m];
-        for i in 0..n {
-            let a_i = &self.P[i * n..(i + 1) * n];
-            for j in 0..m {
-                let ij = i * m + j;
-                ph_t[ij] = dot_from(ph_t[ij], a_i, &H[j * n..(j + 1) * n]);
-            }
-        }
-
-        // Then compute K = (P * H^T) * S^-1
-        let mut k = vec![T::zero(); n * m];
-        for i in 0..n {
-            let out_i = &mut k[i * m..(i + 1) * m];
-            for l in 0..m {
-                axpy(out_i, ph_t[i * m + l], &s_inv[l * m..(l + 1) * m]);
-            }
-        }
-
-        // State update: x = x + K * y
-        for i in 0..n {
-            for j in 0..m {
-                self.x[i] = self.x[i] + k[i * m + j] * y[j];
-            }
-        }
-
-        // Covariance update: P = (I - K * H) * P
-        // First compute K * H
-        let mut kh = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut kh[i * n..(i + 1) * n];
-            for l in 0..m {
-                axpy(out_i, k[i * m + l], &H[l * n..(l + 1) * n]);
-            }
-        }
-
-        // Compute I - K * H
-        let mut i_kh = vec![T::zero(); n * n];
-        for i in 0..n {
-            for j in 0..n {
-                i_kh[i * n + j] = if i == j { T::one() } else { T::zero() } - kh[i * n + j];
-            }
-        }
-
-        // Finally compute P = (I - K * H) * P
-        let mut new_p = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut new_p[i * n..(i + 1) * n];
-            for l in 0..n {
-                axpy(out_i, i_kh[i * n + l], &self.P[l * n..(l + 1) * n]);
-            }
-        }
-
-        // Ensure symmetry
-        for i in 0..n {
-            for j in i + 1..n {
-                let avg = (new_p[i * n + j] + new_p[j * n + i]) * T::from(0.5).unwrap();
-                new_p[i * n + j] = avg;
-                new_p[j * n + i] = avg;
-            }
-        }
-
+        self.x = new_x;
         self.P = new_p;
 
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));

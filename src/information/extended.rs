@@ -2,6 +2,7 @@
 
 use crate::prelude::*;
 
+use crate::kernels::spd_inverse;
 use crate::linalg::{axpy, dot_from};
 
 use crate::filter::KalmanFilter;
@@ -154,7 +155,7 @@ where
         }
 
         // Y_k|k-1 = P_pred^-1
-        let Y_pred = KalmanFilter::<T>::invert_matrix(&P_pred, n)?;
+        let Y_pred = spd_inverse(&P_pred, n, "predicted covariance")?;
 
         // Step 5: Compute predicted information vector
         // y_k|k-1 = Y_k|k-1·x_pred
@@ -204,7 +205,7 @@ where
         // δy = H^T·R^-1·(z - h(x) + H·x)
 
         // Compute R^-1
-        let R_inv = KalmanFilter::<T>::invert_matrix(&self.R, m)?;
+        let R_inv = spd_inverse(&self.R, m, "measurement noise")?;
 
         // Compute H·x
         let mut Hx = vec![T::zero(); m];

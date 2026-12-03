@@ -429,7 +429,7 @@ where
         }
 
         // Compute Kalman gain K = P_xh * P_hh^-1
-        let P_hh_inv = self.invert_matrix(&P_hh, m_obs)?;
+        let P_hh_inv = crate::kernels::spd_inverse(&P_hh, m_obs, "innovation covariance")?;
         let mut K = vec![T::zero(); n * m_obs];
 
         for i in 0..n {
@@ -467,51 +467,6 @@ where
         );
 
         Ok(())
-    }
-
-    /// Simple matrix inversion using Gauss-Jordan elimination
-    fn invert_matrix(&self, matrix: &[T], size: usize) -> KalmanResult<Vec<T>> {
-        let mut a = matrix.to_vec();
-        let mut inv = vec![T::zero(); size * size];
-
-        // Initialize inverse as identity matrix
-        for i in 0..size {
-            inv[i * size + i] = T::one();
-        }
-
-        // Gauss-Jordan elimination
-        for i in 0..size {
-            // Find pivot
-            let mut pivot = a[i * size + i];
-            if pivot.abs() < T::from(1e-10).unwrap() {
-                debug!(
-                    "EnKF matrix inversion: Singular matrix encountered at pivot ({}, {}) = {:.6e}",
-                    i,
-                    i,
-                    KalmanScalar::to_f64(&pivot)
-                );
-                return Err(KalmanError::SingularMatrix);
-            }
-
-            // Scale row
-            for j in 0..size {
-                a[i * size + j] = a[i * size + j] / pivot;
-                inv[i * size + j] = inv[i * size + j] / pivot;
-            }
-
-            // Eliminate column
-            for j in 0..size {
-                if i != j {
-                    let factor = a[j * size + i];
-                    for k in 0..size {
-                        a[j * size + k] = a[j * size + k] - factor * a[i * size + k];
-                        inv[j * size + k] = inv[j * size + k] - factor * inv[i * size + k];
-                    }
-                }
-            }
-        }
-
-        Ok(inv)
     }
 
     /// Get ensemble mean

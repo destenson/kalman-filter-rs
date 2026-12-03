@@ -1,0 +1,528 @@
+//! Filter math shared by every filter, implemented once.
+//!
+//! All matrices are dense and row-major, passed as slices. Each kernel writes
+//! its result into buffers the caller provides, so a caller that owns
+//! fixed-size storage (such as `StaticKalmanFilter`) runs without allocating,
+//! and a caller with `Vec` storage decides when to allocate.
+
+use crate::prelude::*;
+
+use crate::linalg::{
+    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, mirror_upper,
+    psd_to_working_precision, rel_tol, CholeskyError,
+};
+use crate::types::{KalmanError, KalmanResult, KalmanScalar};
+
+/// `out = A x` for an `out.len() x cols` matrix `A`.
+pub(crate) fn mat_vec<T: KalmanScalar>(a: &[T], x: &[T], cols: usize, out: &mut [T]) {
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = dot_from(T::zero(), &a[i * cols..(i + 1) * cols], &x[..cols]);
+    }
+}
+
+/// `out = z - H x` for an `m x n` matrix `H`, where `m = z.len()`.
+pub(crate) fn innovation<T: KalmanScalar>(z: &[T], h: &[T], x: &[T], n: usize, out: &mut [T]) {
+    for (i, (o, &zi)) in out.iter_mut().zip(z).enumerate() {
+        *o = zi - dot_from(T::zero(), &h[i * n..(i + 1) * n], &x[..n]);
+    }
+}
+
+/// `out = F P Fᵀ + Q` for `n x n` matrices, exactly symmetric: the upper
+/// triangle is computed and mirrored. `fp` is `n x n` scratch.
+pub(crate) fn propagate_covariance<T: KalmanScalar>(
+    f: &[T],
+    p: &[T],
+    q: &[T],
+    n: usize,
+    fp: &mut [T],
+    out: &mut [T],
+) {
+    // F P, walking rows of P contiguously.
+    fp[..n * n].fill(T::zero());
+    for i in 0..n {
+        let fp_i = &mut fp[i * n..(i + 1) * n];
+        for k in 0..n {
+            axpy(fp_i, f[i * n + k], &p[k * n..(k + 1) * n]);
+        }
+    }
+    // (F P) Fᵀ + Q on the upper triangle.
+    out[..n * n].copy_from_slice(&q[..n * n]);
+    for i in 0..n {
+        let fp_i = &fp[i * n..(i + 1) * n];
+        for j in i..n {
+            let ij = i * n + j;
+            out[ij] = dot_from(out[ij], fp_i, &f[j * n..(j + 1) * n]);
+        }
+    }
+    mirror_upper(out, n);
+}
+
+/// Copy `a` into `l` and factor it in place as `L Lᵀ`, with a pivot test
+/// relative to each diagonal entry, so the verdict does not depend on the
+/// scale or units of `a`.
+pub(crate) fn factor_spd<T: KalmanScalar>(
+    a: &[T],
+    n: usize,
+    l: &mut [T],
+) -> Result<(), CholeskyError> {
+    l[..n * n].copy_from_slice(&a[..n * n]);
+    cholesky_in_place(l, n, rel_tol::<T>(n))
+}
+
+/// The crate error for a failed factorisation of the matrix named `what`.
+pub(crate) fn factor_error(e: CholeskyError, what: &str) -> KalmanError {
+    match e {
+        CholeskyError::Singular => {
+            debug!("{} is singular", what);
+            KalmanError::SingularMatrix
+        }
+        CholeskyError::NonFinite => {
+            KalmanError::FilterDivergence(format!("{} is not finite", what))
+        }
+    }
+}
+
+/// Inverse of a symmetric positive definite `n x n` matrix, by Cholesky
+/// factorisation and triangular solves, exactly symmetric. Only the lower
+/// triangle of `a` is read. Fails with `SingularMatrix` when a pivot is not
+/// above a tolerance relative to its own diagonal entry, so the verdict does
+/// not depend on the scale of `a`.
+pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> KalmanResult<Vec<T>> {
+    let mut l = vec![T::zero(); n * n];
+    factor_spd(a, n, &mut l).map_err(|e| factor_error(e, what))?;
+    let mut inv = vec![T::zero(); n * n];
+    for i in 0..n {
+        inv[i * n + i] = T::one();
+    }
+    cholesky_solve_rows(&l, &mut inv, n, n);
+    mirror_upper(&mut inv, n);
+    Ok(inv)
+}
+
+/// Lower-triangular square root `L` of a symmetric positive definite matrix
+/// (`P = L Lᵀ`), with the upper triangle zero. Used to spread sigma and
+/// cubature points. Only a pivot that is not positive is rejected, so a
+/// covariance that is merely small is accepted.
+pub(crate) fn spd_sqrt<T: KalmanScalar>(p: &[T], n: usize) -> KalmanResult<Vec<T>> {
+    let mut l = p[..n * n].to_vec();
+    cholesky_in_place(&mut l, n, T::zero()).map_err(|e| factor_error(e, "covariance"))?;
+    for i in 0..n {
+        for j in i + 1..n {
+            l[i * n + j] = T::zero();
+        }
+    }
+    Ok(l)
+}
+
+/// Why a linear measurement update was not applied.
+pub(crate) enum UpdateFailure {
+    /// The innovation covariance `S` could not be factored.
+    Factor(CholeskyError),
+    /// The updated state is not finite.
+    NonFiniteState,
+    /// The updated covariance is not finite.
+    NonFiniteCovariance,
+    /// The updated covariance is not PSD to working precision.
+    NotPsd,
+}
+
+impl UpdateFailure {
+    /// Record this failure in the metrics under the calling filter's `label`.
+    #[allow(unused_variables)]
+    pub(crate) fn record(&self, label: &str) {
+        #[cfg(feature = "prometheus-metrics")]
+        crate::metrics::record_error(
+            label,
+            match self {
+                UpdateFailure::NonFiniteState | UpdateFailure::NonFiniteCovariance => "divergence",
+                _ => "singular_matrix",
+            },
+        );
+    }
+
+    /// The crate error for this failure.
+    pub(crate) fn into_error(self) -> KalmanError {
+        match self {
+            UpdateFailure::Factor(CholeskyError::Singular) => {
+                debug!("Innovation covariance is singular");
+                KalmanError::SingularMatrix
+            }
+            UpdateFailure::Factor(CholeskyError::NonFinite) => {
+                KalmanError::FilterDivergence("innovation covariance is not finite".to_string())
+            }
+            UpdateFailure::NonFiniteState => KalmanError::FilterDivergence(
+                "updated state is not finite; the update was not applied".to_string(),
+            ),
+            UpdateFailure::NonFiniteCovariance => KalmanError::FilterDivergence(
+                "updated covariance is not finite; the update was not applied".to_string(),
+            ),
+            UpdateFailure::NotPsd => {
+                debug!(
+                    "Innovation covariance is too ill-conditioned for a valid posterior covariance"
+                );
+                KalmanError::SingularMatrix
+            }
+        }
+    }
+}
+
+/// Scratch space for [`linear_update`]: `hp` and `rkt` are `m x n`, `s` is
+/// `m x m`, `a` and `ap` are `n x n`.
+pub(crate) struct UpdateScratch<'a, T> {
+    pub hp: &'a mut [T],
+    pub s: &'a mut [T],
+    pub a: &'a mut [T],
+    pub ap: &'a mut [T],
+    pub rkt: &'a mut [T],
+}
+
+/// Linear measurement update with innovation `y`:
+///
+/// `S = H P Hᵀ + R` (factored by Cholesky, never inverted),
+/// `K = P Hᵀ S⁻¹`, `x+ = x + K y`, and the Joseph form
+/// `P+ = (I - K H) P (I - K H)ᵀ + K R Kᵀ`, a sum of PSD terms.
+///
+/// The result goes to `new_x` (`n`) and `new_p` (`n x n`) only; the caller
+/// commits it. It fails, leaving the caller's state alone, when `S` cannot
+/// be factored or the result is not finite or not PSD to working precision.
+pub(crate) fn linear_update<T: KalmanScalar>(
+    x: &[T],
+    p: &[T],
+    h: &[T],
+    r: &[T],
+    y: &[T],
+    n: usize,
+    m: usize,
+    ws: UpdateScratch<'_, T>,
+    new_x: &mut [T],
+    new_p: &mut [T],
+) -> Result<(), UpdateFailure> {
+    let UpdateScratch { hp, s, a, ap, rkt } = ws;
+
+    // H P (m x n)
+    hp[..m * n].fill(T::zero());
+    for i in 0..m {
+        let hp_i = &mut hp[i * n..(i + 1) * n];
+        for k in 0..n {
+            axpy(hp_i, h[i * n + k], &p[k * n..(k + 1) * n]);
+        }
+    }
+
+    // S = (H P) Hᵀ + R, exactly symmetric.
+    s[..m * m].copy_from_slice(&r[..m * m]);
+    for i in 0..m {
+        let hp_i = &hp[i * n..(i + 1) * n];
+        for j in i..m {
+            let ij = i * m + j;
+            s[ij] = dot_from(s[ij], hp_i, &h[j * n..(j + 1) * n]);
+        }
+    }
+    mirror_upper(s, m);
+
+    // Factor S = L Lᵀ with a pivot test relative to each diagonal entry of S,
+    // so singularity is detected at any scale. S is never inverted.
+    trace!("Factoring innovation covariance");
+    cholesky_in_place(s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
+
+    // Kᵀ = S⁻¹ (H P), by triangular solves (m x n), in place of H P.
+    let kt = hp;
+    cholesky_solve_rows(s, kt, m, n);
+
+    // x+ = x + K y
+    new_x[..n].copy_from_slice(&x[..n]);
+    for j in 0..m {
+        axpy(&mut new_x[..n], y[j], &kt[j * n..(j + 1) * n]);
+    }
+
+    // A = I - K H
+    a[..n * n].fill(T::zero());
+    for i in 0..n {
+        a[i * n + i] = T::one();
+    }
+    for l in 0..m {
+        let h_l = &h[l * n..(l + 1) * n];
+        for i in 0..n {
+            axmy(&mut a[i * n..(i + 1) * n], kt[l * n + i], h_l);
+        }
+    }
+
+    // A P
+    ap[..n * n].fill(T::zero());
+    for i in 0..n {
+        let ap_i = &mut ap[i * n..(i + 1) * n];
+        for l in 0..n {
+            axpy(ap_i, a[i * n + l], &p[l * n..(l + 1) * n]);
+        }
+    }
+    // R Kᵀ (m x n)
+    rkt[..m * n].fill(T::zero());
+    for i in 0..m {
+        let rkt_i = &mut rkt[i * n..(i + 1) * n];
+        for l in 0..m {
+            axpy(rkt_i, r[i * m + l], &kt[l * n..(l + 1) * n]);
+        }
+    }
+    // P+ = (A P) Aᵀ + K (R Kᵀ), upper triangle then mirrored.
+    for i in 0..n {
+        let ap_i = &ap[i * n..(i + 1) * n];
+        for j in i..n {
+            let mut v = dot_from(T::zero(), ap_i, &a[j * n..(j + 1) * n]);
+            for l in 0..m {
+                v = v + kt[l * n + i] * rkt[l * n + j];
+            }
+            new_p[i * n + j] = v;
+        }
+    }
+    mirror_upper(new_p, n);
+
+    // Accept only a finite estimate with a covariance that is PSD to working
+    // precision.
+    if !all_finite(&new_x[..n]) {
+        return Err(UpdateFailure::NonFiniteState);
+    }
+    if !all_finite(&new_p[..n * n]) {
+        return Err(UpdateFailure::NonFiniteCovariance);
+    }
+    // `ap` is no longer needed, so the check reuses it as its work buffer.
+    if !psd_to_working_precision(&new_p[..n * n], n, &mut ap[..n * n]) {
+        return Err(UpdateFailure::NotPsd);
+    }
+    Ok(())
+}
+
+/// Allocate scratch for [`linear_update`] and run it, returning the new state
+/// and covariance. For filters that keep their state in `Vec`s.
+pub(crate) fn linear_update_vec<T: KalmanScalar>(
+    x: &[T],
+    p: &[T],
+    h: &[T],
+    r: &[T],
+    y: &[T],
+    n: usize,
+    m: usize,
+) -> Result<(Vec<T>, Vec<T>), UpdateFailure> {
+    let mut hp = vec![T::zero(); m * n];
+    let mut s = vec![T::zero(); m * m];
+    let mut a = vec![T::zero(); n * n];
+    let mut ap = vec![T::zero(); n * n];
+    let mut rkt = vec![T::zero(); m * n];
+    let mut new_x = vec![T::zero(); n];
+    let mut new_p = vec![T::zero(); n * n];
+    linear_update(
+        x,
+        p,
+        h,
+        r,
+        y,
+        n,
+        m,
+        UpdateScratch {
+            hp: &mut hp,
+            s: &mut s,
+            a: &mut a,
+            ap: &mut ap,
+            rkt: &mut rkt,
+        },
+        &mut new_x,
+        &mut new_p,
+    )?;
+    Ok((new_x, new_p))
+}
+
+// ---------------------------------------------------------------------------
+// Sigma-point (unscented and cubature) filters.
+//
+// A point set is a row-major `dim x num` matrix: column `i` is point `i`.
+// ---------------------------------------------------------------------------
+
+/// Fill `out` (`n x num`) with points spread around `x` along the columns of
+/// the lower-triangular square root `l` of the covariance: with a centre point
+/// `x` in column 0 when `with_center`, then `x + scale L eᵢ` and
+/// `x - scale L eᵢ` for each `i`.
+pub(crate) fn spread_points<T: KalmanScalar>(
+    x: &[T],
+    l: &[T],
+    n: usize,
+    scale: T,
+    with_center: bool,
+    out: &mut [T],
+) {
+    let c = usize::from(with_center);
+    let num = 2 * n + c;
+    for j in 0..n {
+        let row = &mut out[j * num..(j + 1) * num];
+        if with_center {
+            row[0] = x[j];
+        }
+        for i in 0..n {
+            row[c + i] = x[j] + scale * l[j * n + i];
+            row[c + n + i] = x[j] - scale * l[j * n + i];
+        }
+    }
+}
+
+/// Map each point (column) of `points` (`n x num`) through `f`, which returns
+/// a `dim`-vector, and return the results as a `dim x num` point set.
+pub(crate) fn transform_points<T: KalmanScalar>(
+    points: &[T],
+    n: usize,
+    num: usize,
+    dim: usize,
+    mut f: impl FnMut(&[T]) -> Vec<T>,
+) -> Vec<T> {
+    let mut out = vec![T::zero(); dim * num];
+    let mut point = vec![T::zero(); n];
+    for i in 0..num {
+        for j in 0..n {
+            point[j] = points[j * num + i];
+        }
+        let mapped = f(&point);
+        for j in 0..dim {
+            out[j * num + i] = mapped[j];
+        }
+    }
+    out
+}
+
+/// Weighted mean of the points (columns) of a `dim x num` point set.
+pub(crate) fn points_mean<T: KalmanScalar>(
+    points: &[T],
+    dim: usize,
+    num: usize,
+    weight: impl Fn(usize) -> T,
+) -> Vec<T> {
+    let mut mean = vec![T::zero(); dim];
+    for i in 0..num {
+        let w = weight(i);
+        for j in 0..dim {
+            mean[j] = mean[j] + w * points[j * num + i];
+        }
+    }
+    mean
+}
+
+/// `noise + Σᵢ wᵢ (aᵢ - a_mean)(bᵢ - b_mean)ᵀ` for point sets `a` (`da x num`)
+/// and `b` (`db x num`): a `da x db` cross-covariance, or a covariance when
+/// `a` and `b` are the same set.
+pub(crate) fn points_cross_covariance<T: KalmanScalar>(
+    a: &[T],
+    a_mean: &[T],
+    da: usize,
+    b: &[T],
+    b_mean: &[T],
+    db: usize,
+    num: usize,
+    weight: impl Fn(usize) -> T,
+    noise: Option<&[T]>,
+) -> Vec<T> {
+    let mut out = match noise {
+        Some(q) => q[..da * db].to_vec(),
+        None => vec![T::zero(); da * db],
+    };
+    let mut a_diff = vec![T::zero(); da];
+    let mut b_diff = vec![T::zero(); db];
+    for i in 0..num {
+        for j in 0..da {
+            a_diff[j] = a[j * num + i] - a_mean[j];
+        }
+        for j in 0..db {
+            b_diff[j] = b[j * num + i] - b_mean[j];
+        }
+        let w = weight(i);
+        for j in 0..da {
+            axpy(&mut out[j * db..(j + 1) * db], w * a_diff[j], &b_diff);
+        }
+    }
+    out
+}
+
+/// Make a square matrix exactly symmetric by averaging it with its transpose.
+pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
+    let half = T::one() / (T::one() + T::one());
+    for i in 0..n {
+        for j in i + 1..n {
+            let avg = (a[i * n + j] + a[j * n + i]) * half;
+            a[i * n + j] = avg;
+            a[j * n + i] = avg;
+        }
+    }
+}
+
+/// Sigma-point measurement update. `x_points` (`n x num`) are the predicted
+/// points around the predicted mean `x`, and `z_points` (`m x num`) are the
+/// same points mapped through the measurement function.
+///
+/// `S = Pzz + R` is factored by Cholesky (never inverted), `K = Pxz S⁻¹`,
+/// `x+ = x + K (z - ẑ)` and `P+ = P - K S Kᵀ = P - K Pxzᵀ`, exactly
+/// symmetric. Returns the new state, covariance and the innovation, only
+/// when the result is finite.
+pub(crate) fn sigma_update<T: KalmanScalar>(
+    x: &[T],
+    p: &[T],
+    x_points: &[T],
+    z_points: &[T],
+    r: &[T],
+    z: &[T],
+    n: usize,
+    m: usize,
+    num: usize,
+    w_mean: impl Fn(usize) -> T,
+    w_cov: impl Fn(usize) -> T + Copy,
+) -> Result<(Vec<T>, Vec<T>, Vec<T>), UpdateFailure> {
+    let z_pred = points_mean(z_points, m, num, w_mean);
+    trace!(
+        "Sigma-point update: predicted measurement {}",
+        crate::logging::format_state(&z_pred, "z_pred")
+    );
+
+    // S = Pzz + R, factored in place.
+    let mut s = points_cross_covariance(
+        z_points,
+        &z_pred,
+        m,
+        z_points,
+        &z_pred,
+        m,
+        num,
+        w_cov,
+        Some(r),
+    );
+    cholesky_in_place(&mut s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
+
+    // Pzx = Pxzᵀ (m x n), then Kᵀ = S⁻¹ Pzx by triangular solves.
+    let pzx = points_cross_covariance(z_points, &z_pred, m, x_points, x, n, num, w_cov, None);
+    let mut kt = pzx.clone();
+    cholesky_solve_rows(&s, &mut kt, m, n);
+
+    // x+ = x + K y, with innovation y = z - ẑ
+    let y: Vec<T> = z[..m]
+        .iter()
+        .zip(&z_pred)
+        .map(|(&zi, &zp)| zi - zp)
+        .collect();
+    let mut new_x = x[..n].to_vec();
+    for j in 0..m {
+        axpy(&mut new_x, y[j], &kt[j * n..(j + 1) * n]);
+    }
+
+    // P+ = P - K Pxzᵀ on the upper triangle, mirrored.
+    let mut new_p = p[..n * n].to_vec();
+    for i in 0..n {
+        for j in i..n {
+            let mut v = new_p[i * n + j];
+            for l in 0..m {
+                v = v - kt[l * n + i] * pzx[l * n + j];
+            }
+            new_p[i * n + j] = v;
+        }
+    }
+    mirror_upper(&mut new_p, n);
+
+    if !all_finite(&new_x) {
+        return Err(UpdateFailure::NonFiniteState);
+    }
+    if !all_finite(&new_p) {
+        return Err(UpdateFailure::NonFiniteCovariance);
+    }
+    Ok((new_x, new_p, y))
+}
