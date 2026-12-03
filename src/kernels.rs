@@ -463,10 +463,13 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
     }
 }
 
-/// Sigma-point measurement update. `x_points` (`n x num`) are points drawn
-/// from the predicted mean `x` and covariance `P` (so their weighted
-/// covariance is `P`, including any process noise), and `z_points`
-/// (`m x num`) are the same points mapped through the measurement function.
+/// Sigma-point measurement update. `offsets` (`n x num`) are the points
+/// drawn from the predicted mean `x` and covariance `P`, centred on `x` (so
+/// their weighted covariance is `P`, including any process noise), and
+/// `z_points` (`m x num`) are the points `x + offsets` mapped through the
+/// measurement function. The offsets are passed directly, not recovered by
+/// subtracting `x` from the absolute points, so they keep their precision
+/// even when `x` is so large that the absolute points round to it.
 ///
 /// `S = Pzz + R` is factored by Cholesky (never inverted), `K = Pxz S⁻¹`,
 /// `x+ = x + K (z - ẑ)`, and the covariance is accumulated from the residual
@@ -475,7 +478,7 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
 /// when the result is finite and the covariance is PSD to working precision.
 pub(crate) fn sigma_update<T: KalmanScalar>(
     x: &[T],
-    x_points: &[T],
+    offsets: &[T],
     z_points: &[T],
     r: &[T],
     z: &[T],
@@ -506,7 +509,10 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     cholesky_in_place(&mut s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Pzx = Pxzᵀ (m x n), then Kᵀ = S⁻¹ Pzx by triangular solves.
-    let pzx = points_cross_covariance(z_points, &z_pred, m, x_points, x, n, num, w_cov, None);
+    let zero_mean = vec![T::zero(); n];
+    let pzx = points_cross_covariance(
+        z_points, &z_pred, m, offsets, &zero_mean, n, num, w_cov, None,
+    );
     let mut kt = pzx;
     cholesky_solve_rows(&s, &mut kt, m, n);
 
@@ -534,7 +540,7 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     let mut e = vec![T::zero(); n];
     for i in 0..num {
         for j in 0..n {
-            e[j] = x_points[j * num + i] - x[j];
+            e[j] = offsets[j * num + i];
         }
         for l in 0..m {
             axmy(

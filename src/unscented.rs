@@ -271,7 +271,7 @@ where
             KalmanScalar::to_f64(&self.lambda)
         );
 
-        self.sigma_points = self.points_from_state(sqrt_n_lambda)?;
+        self.sigma_points = self.points_from_state(sqrt_n_lambda)?.1;
 
         trace!(
             "UKF: Generated sigma points around {}",
@@ -282,13 +282,21 @@ where
     }
 
     /// Sigma points (`n x (2n+1)`) spread around the current state along the
-    /// Cholesky square root of the current covariance, scaled by `scale`.
-    fn points_from_state(&self, scale: T) -> KalmanResult<Vec<T>> {
+    /// Cholesky square root of the current covariance, scaled by `scale`, as
+    /// offsets centred on the state and as absolute points.
+    fn points_from_state(&self, scale: T) -> KalmanResult<(Vec<T>, Vec<T>)> {
         let n = self.state_dim;
+        let num = 2 * n + 1;
         let L = spd_sqrt(&self.P, n)?;
-        let mut points = vec![T::zero(); n * (2 * n + 1)];
-        spread_points(&self.x, &L, n, scale, true, &mut points);
-        Ok(points)
+        let mut offsets = vec![T::zero(); n * num];
+        spread_points(&vec![T::zero(); n], &L, n, scale, true, &mut offsets);
+        let mut points = offsets.clone();
+        for j in 0..n {
+            for p in &mut points[j * num..(j + 1) * num] {
+                *p = *p + self.x[j];
+            }
+        }
+        Ok((offsets, points))
     }
 
     /// Predict step: propagate state and covariance using sigma points
@@ -378,13 +386,13 @@ where
         // the process noise), map them through the measurement function, and
         // apply the shared sigma-point update (Cholesky solve with S).
         let sqrt_n_lambda = (T::from(n).unwrap() + self.lambda).sqrt();
-        let x_points = self.points_from_state(sqrt_n_lambda)?;
+        let (offsets, x_points) = self.points_from_state(sqrt_n_lambda)?;
         let z_points = transform_points(&x_points, n, num_sigma, m, |point| {
             self.system.measurement(point)
         });
         let (new_x, new_P, y) = sigma_update(
             &self.x,
-            &x_points,
+            &offsets,
             &z_points,
             &self.R,
             measurement,
@@ -800,6 +808,55 @@ mod tests {
             ((got - expected) / expected).abs() < 1e-9,
             "P = {got:e}, expected {expected:e}"
         );
+        ukf.predict().unwrap();
+    }
+
+    /// Scalar system with identity dynamics whose measurement carries no
+    /// information about the state.
+    struct Uninformative1D;
+
+    impl NonlinearSystem<f64> for Uninformative1D {
+        fn state_transition(&self, state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            state.to_vec()
+        }
+        fn measurement(&self, _state: &[f64]) -> Vec<f64> {
+            vec![0.0]
+        }
+        fn state_jacobian(&self, _state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            unreachable!("UKF doesn't need Jacobians")
+        }
+        fn measurement_jacobian(&self, _state: &[f64]) -> Vec<f64> {
+            unreachable!("UKF doesn't need Jacobians")
+        }
+        fn state_dim(&self) -> usize {
+            1
+        }
+        fn measurement_dim(&self) -> usize {
+            1
+        }
+    }
+
+    /// An uninformative measurement must leave the covariance unchanged even
+    /// when the state is so large that the points round to it (PR #8 review).
+    #[test]
+    fn test_ukf_uninformative_update_keeps_covariance_at_large_state() {
+        let x = 2f64.powi(56);
+        let mut ukf = UnscentedKalmanFilter::initialize(
+            Uninformative1D,
+            vec![x],
+            vec![1.0],
+            vec![1.0],
+            vec![1.0],
+            1.0,
+            UKFParameters::default(),
+            None,
+        )
+        .unwrap();
+        ukf.predict().unwrap();
+        let before = ukf.P[0];
+        ukf.update(&[0.0]).unwrap();
+        assert_eq!(ukf.P[0], before);
+        assert_eq!(ukf.x[0], x);
         ukf.predict().unwrap();
     }
 }

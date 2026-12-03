@@ -180,7 +180,7 @@ where
             KalmanScalar::to_f64(&self.weight)
         );
 
-        self.cubature_points = self.points_from_state()?;
+        self.cubature_points = self.points_from_state()?.1;
 
         trace!(
             "CKF: Generated cubature points around {}",
@@ -191,20 +191,22 @@ where
     }
 
     /// Cubature points (`n x 2n`) spread around the current state along the
-    /// Cholesky square root of the current covariance, scaled by `sqrt(n)`.
-    fn points_from_state(&self) -> KalmanResult<Vec<T>> {
+    /// Cholesky square root of the current covariance, scaled by `sqrt(n)`,
+    /// as offsets centred on the state and as absolute points.
+    fn points_from_state(&self) -> KalmanResult<(Vec<T>, Vec<T>)> {
         let n = self.state_dim;
+        let num = 2 * n;
         let L = spd_sqrt(&self.P, n)?;
-        let mut points = vec![T::zero(); n * 2 * n];
-        spread_points(
-            &self.x,
-            &L,
-            n,
-            T::from(n).unwrap().sqrt(),
-            false,
-            &mut points,
-        );
-        Ok(points)
+        let mut offsets = vec![T::zero(); n * num];
+        let scale = T::from(n).unwrap().sqrt();
+        spread_points(&vec![T::zero(); n], &L, n, scale, false, &mut offsets);
+        let mut points = offsets.clone();
+        for j in 0..n {
+            for p in &mut points[j * num..(j + 1) * num] {
+                *p = *p + self.x[j];
+            }
+        }
+        Ok((offsets, points))
     }
 
     /// Predict step: propagate state and covariance using cubature points
@@ -272,13 +274,13 @@ where
         // Draw points from the predicted state and covariance (which includes
         // the process noise), map them through the measurement function, and
         // apply the shared sigma-point update (Cholesky solve with S).
-        let x_points = self.points_from_state()?;
+        let (offsets, x_points) = self.points_from_state()?;
         let z_points = transform_points(&x_points, n, num_points, m, |point| {
             self.system.measurement(point)
         });
         let (new_x, new_P, y) = sigma_update(
             &self.x,
-            &x_points,
+            &offsets,
             &z_points,
             &self.R,
             measurement,
@@ -525,6 +527,54 @@ mod tests {
             ((got - expected) / expected).abs() < 1e-9,
             "P = {got:e}, expected {expected:e}"
         );
+        ckf.predict().unwrap();
+    }
+
+    /// Scalar system with identity dynamics whose measurement carries no
+    /// information about the state.
+    struct Uninformative1D;
+
+    impl<T: KalmanScalar> NonlinearSystem<T> for Uninformative1D {
+        fn state_transition(&self, state: &[T], _control: Option<&[T]>, _dt: T) -> Vec<T> {
+            state.to_vec()
+        }
+        fn measurement(&self, _state: &[T]) -> Vec<T> {
+            vec![T::zero()]
+        }
+        fn state_jacobian(&self, _state: &[T], _control: Option<&[T]>, _dt: T) -> Vec<T> {
+            unreachable!("CKF doesn't need Jacobians")
+        }
+        fn measurement_jacobian(&self, _state: &[T]) -> Vec<T> {
+            unreachable!("CKF doesn't need Jacobians")
+        }
+        fn state_dim(&self) -> usize {
+            1
+        }
+        fn measurement_dim(&self) -> usize {
+            1
+        }
+    }
+
+    /// An uninformative measurement must leave the covariance unchanged even
+    /// when the state is so large that the points round to it (PR #8 review).
+    #[test]
+    fn test_ckf_uninformative_update_keeps_covariance_at_large_state() {
+        let x = 2f64.powi(56);
+        let mut ckf = CubatureKalmanFilter::<f64, _>::initialize(
+            Uninformative1D,
+            vec![x],
+            vec![1.0],
+            vec![1.0],
+            vec![1.0],
+            1.0,
+            None,
+        )
+        .unwrap();
+        ckf.predict().unwrap();
+        let before = ckf.covariance()[0];
+        ckf.update(&[0.0]).unwrap();
+        assert_eq!(ckf.covariance()[0], before);
+        assert_eq!(ckf.state()[0], x);
         ckf.predict().unwrap();
     }
 }
