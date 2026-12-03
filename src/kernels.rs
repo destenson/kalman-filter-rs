@@ -463,17 +463,18 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
     }
 }
 
-/// Sigma-point measurement update. `x_points` (`n x num`) are the predicted
-/// points around the predicted mean `x`, and `z_points` (`m x num`) are the
-/// same points mapped through the measurement function.
+/// Sigma-point measurement update. `x_points` (`n x num`) are points drawn
+/// from the predicted mean `x` and covariance `P` (so their weighted
+/// covariance is `P`, including any process noise), and `z_points`
+/// (`m x num`) are the same points mapped through the measurement function.
 ///
 /// `S = Pzz + R` is factored by Cholesky (never inverted), `K = Pxz S⁻¹`,
-/// `x+ = x + K (z - ẑ)` and `P+ = P - K Pxzᵀ - Pxz Kᵀ + K S Kᵀ`, exactly
+/// `x+ = x + K (z - ẑ)`, and the covariance is accumulated from the residual
+/// of each point, `P+ = Σᵢ wᵢ (δxᵢ - K δzᵢ)(δxᵢ - K δzᵢ)ᵀ + K R Kᵀ`, exactly
 /// symmetric. Returns the new state, covariance and the innovation, only
 /// when the result is finite and the covariance is PSD to working precision.
 pub(crate) fn sigma_update<T: KalmanScalar>(
     x: &[T],
-    p: &[T],
     x_points: &[T],
     z_points: &[T],
     r: &[T],
@@ -502,13 +503,11 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
         w_cov,
         Some(r),
     );
-    // Keep S itself for the covariance update, and factor a copy.
-    let s_full = s.clone();
     cholesky_in_place(&mut s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Pzx = Pxzᵀ (m x n), then Kᵀ = S⁻¹ Pzx by triangular solves.
     let pzx = points_cross_covariance(z_points, &z_pred, m, x_points, x, n, num, w_cov, None);
-    let mut kt = pzx.clone();
+    let mut kt = pzx;
     cholesky_solve_rows(&s, &mut kt, m, n);
 
     // x+ = x + K y, with innovation y = z - ẑ
@@ -522,35 +521,50 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
         axpy(&mut new_x, y[j], &kt[j * n..(j + 1) * n]);
     }
 
-    // P+ = P - K Pxzᵀ - Pxz Kᵀ + K S Kᵀ (the sigma-point form of Joseph's
-    // update) on the upper triangle, mirrored. In exact arithmetic it equals
-    // P - K Pxzᵀ and P - K S Kᵀ, but an error in K enters it only to second
-    // order, so a K rounded by the Cholesky solve does not cancel the
-    // posterior variance to zero or below when R is tiny.
-    //
-    // It is evaluated as (P - Pxz Kᵀ) + K D with D = S Kᵀ - Pzx, which is
-    // the same expression regrouped. D is only the residual of the solve,
-    // so the two cross terms are never added together and no intermediate
-    // is much larger than P, Pxz or S: the update does not overflow when the
-    // posterior is representable.
-    // D = S Kᵀ - Pzx (m x n).
-    let mut d = vec![T::zero(); m * n];
-    for l in 0..m {
-        let d_l = &mut d[l * n..(l + 1) * n];
-        for k in 0..m {
-            axpy(d_l, s_full[l * m + k], &kt[k * n..(k + 1) * n]);
+    // P+ = Σᵢ wᵢ eᵢ eᵢᵀ + K R Kᵀ with residuals eᵢ = δxᵢ - K δzᵢ. Expanded,
+    // this is P - K Pxzᵀ - Pxz Kᵀ + K S Kᵀ (the sigma-point form of Joseph's
+    // update), so an error in K enters it only to second order. Summing the
+    // residuals instead of subtracting cross terms from P never cancels
+    // large terms against each other: when R is far below P the residuals
+    // vanish and K R Kᵀ keeps the posterior variance near R, instead of
+    // rounding it to zero or below, and no intermediate is larger than the
+    // terms of the result, so it cannot overflow when the result is
+    // representable.
+    let mut new_p = vec![T::zero(); n * n];
+    let mut e = vec![T::zero(); n];
+    for i in 0..num {
+        for j in 0..n {
+            e[j] = x_points[j * num + i] - x[j];
         }
-        axmy(d_l, T::one(), &pzx[l * n..(l + 1) * n]);
+        for l in 0..m {
+            axmy(
+                &mut e,
+                z_points[l * num + i] - z_pred[l],
+                &kt[l * n..(l + 1) * n],
+            );
+        }
+        let w = w_cov(i);
+        for j in 0..n {
+            let we = w * e[j];
+            let row = &mut new_p[j * n..(j + 1) * n];
+            for k in j..n {
+                row[k] = row[k] + we * e[k];
+            }
+        }
     }
-    let mut new_p = p[..n * n].to_vec();
+    // + K R Kᵀ, with R Kᵀ (m x n).
+    let mut rkt = vec![T::zero(); m * n];
+    for l in 0..m {
+        let rkt_l = &mut rkt[l * n..(l + 1) * n];
+        for k in 0..m {
+            axpy(rkt_l, r[l * m + k], &kt[k * n..(k + 1) * n]);
+        }
+    }
     for i in 0..n {
         for j in i..n {
             let mut v = new_p[i * n + j];
             for l in 0..m {
-                v = v - pzx[l * n + i] * kt[l * n + j];
-            }
-            for l in 0..m {
-                v = v + kt[l * n + i] * d[l * n + j];
+                v = v + kt[l * n + i] * rkt[l * n + j];
             }
             new_p[i * n + j] = v;
         }
