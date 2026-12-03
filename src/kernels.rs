@@ -86,7 +86,7 @@ pub(crate) fn factor_error(e: CholeskyError, what: &str) -> KalmanError {
 /// factorisation and triangular solves, exactly symmetric. Only the lower
 /// triangle of `a` is read. Fails with `SingularMatrix` when a pivot is not
 /// above a tolerance relative to its own diagonal entry, so the verdict does
-/// not depend on the scale of `a`.
+/// not depend on the scale of `a`, and when the inverse is not finite.
 pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> KalmanResult<Vec<T>> {
     #[cfg(feature = "prometheus-metrics")]
     let _timer = crate::metrics::MetricsTimer::start();
@@ -99,6 +99,14 @@ pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> Kal
     }
     cholesky_solve_rows(&l, &mut inv, n, n);
     mirror_upper(&mut inv, n);
+
+    // A finite matrix whose pivots pass can still have an inverse too large
+    // to represent (a tiny but positive variance); that is singular in
+    // floating point, so reject it rather than return infinities.
+    if !all_finite(&inv) {
+        debug!("{} has an inverse that is not finite", what);
+        return Err(KalmanError::SingularMatrix);
+    }
 
     #[cfg(feature = "prometheus-metrics")]
     _timer.finish_matrix_inversion();

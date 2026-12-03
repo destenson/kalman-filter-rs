@@ -601,4 +601,16 @@ mod singular_information_tests {
         );
         assert!(close(&filter.state.y, &[6.0, 0.0]), "{:?}", filter.state.y);
     }
+
+    /// A covariance whose inverse overflows must be rejected, not turned
+    /// into an infinite information matrix (PR #8 review).
+    #[test]
+    fn test_from_state_covariance_rejects_overflowing_inverse() {
+        let result = InformationState::<f64>::from_state_covariance(&[0.0], &[1e-310]);
+        assert!(
+            matches!(result, Err(KalmanError::SingularMatrix)),
+            "expected SingularMatrix, got {:?}",
+            result.map(|s| s.Y)
+        );
+    }
 }
