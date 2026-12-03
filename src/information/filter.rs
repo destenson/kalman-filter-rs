@@ -339,12 +339,21 @@ impl<T: KalmanScalar> InformationFilter<T> {
         self.state.Y = Y_pred;
         self.state.y = y_pred;
 
-        let posterior_state = self.state.recover_state()?;
-        debug!(
-            "Information Filter predict: {} posterior_norm={:.4}",
-            format_state(&posterior_state, "state"),
-            state_norm(&posterior_state)
-        );
+        // The posterior state is recovered only for the debug log: it costs a
+        // full matrix inversion, and a singular information matrix is a valid
+        // state (no information along some direction), so it never fails the step.
+        if log_enabled!(Debug) {
+            match self.state.recover_state() {
+                Ok(posterior_state) => debug!(
+                    "Information Filter predict: {} posterior_norm={:.4}",
+                    format_state(&posterior_state, "state"),
+                    state_norm(&posterior_state)
+                ),
+                Err(_) => debug!(
+                    "Information Filter predict: posterior state not recoverable (information matrix is singular)"
+                ),
+            }
+        }
 
         Ok(())
     }
@@ -401,12 +410,21 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // Step 4: Update information state
         self.state.add_information(&delta_y, &delta_Y);
 
-        let final_state = self.state.recover_state()?;
-        debug!(
-            "Information Filter update: {} posterior_norm={:.4}",
-            format_state(&final_state, "state"),
-            state_norm(&final_state)
-        );
+        // The posterior state is recovered only for the debug log: it costs a
+        // full matrix inversion, and a singular information matrix is a valid
+        // state (no information along some direction), so it never fails the step.
+        if log_enabled!(Debug) {
+            match self.state.recover_state() {
+                Ok(final_state) => debug!(
+                    "Information Filter update: {} posterior_norm={:.4}",
+                    format_state(&final_state, "state"),
+                    state_norm(&final_state)
+                ),
+                Err(_) => debug!(
+                    "Information Filter update: posterior state not recoverable (information matrix is singular)"
+                ),
+            }
+        }
 
         Ok(())
     }
@@ -465,12 +483,21 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // Update information state with total contribution
         self.state.add_information(&total_delta_y, &total_delta_Y);
 
-        let fused_state = self.state.recover_state()?;
-        debug!(
-            "Information Filter: Fused {} measurements, final {}",
-            measurements_len,
-            format_state(&fused_state, "state")
-        );
+        // The posterior state is recovered only for the debug log: it costs a
+        // full matrix inversion, and a singular information matrix is a valid
+        // state (no information along some direction), so it never fails the step.
+        if log_enabled!(Debug) {
+            match self.state.recover_state() {
+                Ok(fused_state) => debug!(
+                    "Information Filter: Fused {} measurements, final {}",
+                    measurements_len,
+                    format_state(&fused_state, "state")
+                ),
+                Err(_) => debug!(
+                    "Information Filter: Fused measurements: posterior state not recoverable (information matrix is singular)"
+                ),
+            }
+        }
 
         Ok(())
     }
@@ -539,5 +566,33 @@ mod tests {
         let state = filter.get_state().unwrap();
         assert!(state[0] > 0.0);
         assert!(state[0] < 1.0);
+    }
+}
+
+#[cfg(test)]
+mod singular_information_tests {
+    use super::*;
+
+    /// With no prior information along the second axis, Y stays singular after
+    /// a measurement of the first axis. The update must still succeed and add
+    /// the information, whether or not debug logging is enabled.
+    #[test]
+    fn update_succeeds_when_information_matrix_stays_singular() {
+        let mut filter = InformationFilter::<f64>::initialize(
+            2,
+            1,
+            vec![0.0; 4],
+            vec![0.0; 2],
+            vec![1.0, 0.0, 0.0, 1.0],
+            vec![0.01, 0.0, 0.0, 0.01],
+            vec![1.0, 0.0],
+            vec![0.5],
+        )
+        .unwrap();
+
+        filter.update(&[3.0]).unwrap();
+
+        assert_eq!(filter.state.Y, vec![2.0, 0.0, 0.0, 0.0]);
+        assert_eq!(filter.state.y, vec![6.0, 0.0]);
     }
 }
