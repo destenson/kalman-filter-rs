@@ -159,7 +159,7 @@ The crate can run without the standard library, on `core` + `alloc` (a global al
 kalman_filters = { version = "1.1", default-features = false, features = ["libm"] }
 ```
 
-Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.81 or newer.
+Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.87 or newer, the same minimum as every other build.
 
 These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman`, `alloc` and `legacy`. For example:
 
