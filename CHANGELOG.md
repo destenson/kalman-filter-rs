@@ -4,7 +4,7 @@
 
 ### Added
 
-- `no_std` support. With the default features off and the new `libm` feature on, the crate builds on `core` + `alloc` (for example for `thumbv7em-none-eabihf`), with `libm` supplying float math. The linear, extended, unscented, cubature, information and extended information filters work without `std`. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. Builds that already turn off the default features without enabling `libm` are unchanged.
+- `no_std` support. With the default features off and the new `libm` feature on, the crate builds on `core` + `alloc` (for example for `thumbv7em-none-eabihf`), with `libm` supplying float math. The linear, extended, unscented, cubature, information and extended information filters work without `std`, as do the `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. Builds that already turn off the default features without enabling `libm` are unchanged.
 
 ### Changed
 
