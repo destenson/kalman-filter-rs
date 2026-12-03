@@ -54,8 +54,10 @@ prometheus-client = { version = "0.24.0", optional = true }
 # On targets that have an OS (and so `std`), these dependencies keep the
 # `std` features they have always had, so builds with
 # `default-features = false` behave as before. Bare-metal targets
-# (`target_os = "none"`) leave them off for no_std builds.
-[target.'cfg(not(target_os = "none"))'.dependencies]
+# (`target_os = "none"`) and bare WebAssembly (`wasm32-unknown-unknown`,
+# which has no OS random source for rand's `std_rng`) leave them off for
+# no_std builds.
+[target.'cfg(not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown"))))'.dependencies]
 approx = { version = "0.5", features = ["std"] }
 num-traits = { version = "0.2", features = ["std"] }
 rand = { version = "0.8", features = ["std", "std_rng"] }
