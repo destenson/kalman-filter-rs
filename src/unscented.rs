@@ -271,9 +271,7 @@ where
             KalmanScalar::to_f64(&self.lambda)
         );
 
-        // Compute matrix square root of P using Cholesky decomposition
-        let L = spd_sqrt(&self.P, n)?;
-        spread_points(&self.x, &L, n, sqrt_n_lambda, true, &mut self.sigma_points);
+        self.sigma_points = self.points_from_state(sqrt_n_lambda)?;
 
         trace!(
             "UKF: Generated sigma points around {}",
@@ -281,6 +279,16 @@ where
         );
 
         Ok(())
+    }
+
+    /// Sigma points (`n x (2n+1)`) spread around the current state along the
+    /// Cholesky square root of the current covariance, scaled by `scale`.
+    fn points_from_state(&self, scale: T) -> KalmanResult<Vec<T>> {
+        let n = self.state_dim;
+        let L = spd_sqrt(&self.P, n)?;
+        let mut points = vec![T::zero(); n * (2 * n + 1)];
+        spread_points(&self.x, &L, n, scale, true, &mut points);
+        Ok(points)
     }
 
     /// Predict step: propagate state and covariance using sigma points
@@ -366,15 +374,17 @@ where
 
         debug!("UKF update: {}", format_state(measurement, "measurement"));
 
-        // Map the predicted points through the measurement function, then
+        // Draw points from the predicted state and covariance (which includes
+        // the process noise), map them through the measurement function, and
         // apply the shared sigma-point update (Cholesky solve with S).
-        let z_points = transform_points(&self.sigma_points, n, num_sigma, m, |point| {
+        let sqrt_n_lambda = (T::from(n).unwrap() + self.lambda).sqrt();
+        let x_points = self.points_from_state(sqrt_n_lambda)?;
+        let z_points = transform_points(&x_points, n, num_sigma, m, |point| {
             self.system.measurement(point)
         });
         let (new_x, new_P, y) = sigma_update(
             &self.x,
-            &self.P,
-            &self.sigma_points,
+            &x_points,
             &z_points,
             &self.R,
             measurement,
@@ -740,5 +750,56 @@ mod tests {
             0.01,
         );
         assert!(result.is_err());
+    }
+
+    /// Scalar identity system, for checking the covariance update alone.
+    struct Identity1D;
+
+    impl NonlinearSystem<f64> for Identity1D {
+        fn state_transition(&self, state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            state.to_vec()
+        }
+        fn measurement(&self, state: &[f64]) -> Vec<f64> {
+            state.to_vec()
+        }
+        fn state_jacobian(&self, _state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            unreachable!("UKF doesn't need Jacobians")
+        }
+        fn measurement_jacobian(&self, _state: &[f64]) -> Vec<f64> {
+            unreachable!("UKF doesn't need Jacobians")
+        }
+        fn state_dim(&self) -> usize {
+            1
+        }
+        fn measurement_dim(&self) -> usize {
+            1
+        }
+    }
+
+    /// With R far below P, the posterior variance must stay near R instead
+    /// of rounding to zero, so the next predict still works (PR #8 review).
+    #[test]
+    fn test_ukf_noise_below_rounding_of_p_keeps_variance() {
+        let (p, r) = (0.2, 2e-18);
+        let mut ukf = UnscentedKalmanFilter::initialize(
+            Identity1D,
+            vec![0.0],
+            vec![p],
+            vec![0.0],
+            vec![r],
+            1.0,
+            UKFParameters::default(),
+            None,
+        )
+        .unwrap();
+        ukf.predict().unwrap();
+        ukf.update(&[0.0]).unwrap();
+        let expected = p / (p + r) * r;
+        let got = ukf.P[0];
+        assert!(
+            ((got - expected) / expected).abs() < 1e-9,
+            "P = {got:e}, expected {expected:e}"
+        );
+        ukf.predict().unwrap();
     }
 }

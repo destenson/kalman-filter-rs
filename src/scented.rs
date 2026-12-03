@@ -173,7 +173,6 @@ where
     /// Generate cubature points from current state and covariance
     fn generate_cubature_points(&mut self) -> KalmanResult<()> {
         let n = self.state_dim;
-        let sqrt_n = T::from(n).unwrap().sqrt();
 
         trace!(
             "CKF: Generating {} cubature points with weight={:.6}",
@@ -181,9 +180,7 @@ where
             KalmanScalar::to_f64(&self.weight)
         );
 
-        // Compute matrix square root of P using Cholesky decomposition
-        let L = spd_sqrt(&self.P, n)?;
-        spread_points(&self.x, &L, n, sqrt_n, false, &mut self.cubature_points);
+        self.cubature_points = self.points_from_state()?;
 
         trace!(
             "CKF: Generated cubature points around {}",
@@ -191,6 +188,23 @@ where
         );
 
         Ok(())
+    }
+
+    /// Cubature points (`n x 2n`) spread around the current state along the
+    /// Cholesky square root of the current covariance, scaled by `sqrt(n)`.
+    fn points_from_state(&self) -> KalmanResult<Vec<T>> {
+        let n = self.state_dim;
+        let L = spd_sqrt(&self.P, n)?;
+        let mut points = vec![T::zero(); n * 2 * n];
+        spread_points(
+            &self.x,
+            &L,
+            n,
+            T::from(n).unwrap().sqrt(),
+            false,
+            &mut points,
+        );
+        Ok(points)
     }
 
     /// Predict step: propagate state and covariance using cubature points
@@ -255,15 +269,16 @@ where
 
         debug!("CKF update: {}", format_state(measurement, "measurement"));
 
-        // Map the predicted points through the measurement function, then
+        // Draw points from the predicted state and covariance (which includes
+        // the process noise), map them through the measurement function, and
         // apply the shared sigma-point update (Cholesky solve with S).
-        let z_points = transform_points(&self.cubature_points, n, num_points, m, |point| {
+        let x_points = self.points_from_state()?;
+        let z_points = transform_points(&x_points, n, num_points, m, |point| {
             self.system.measurement(point)
         });
         let (new_x, new_P, y) = sigma_update(
             &self.x,
-            &self.P,
-            &self.cubature_points,
+            &x_points,
             &z_points,
             &self.R,
             measurement,
@@ -484,5 +499,32 @@ mod tests {
             ((got - expected) / expected).abs() < 1e-9,
             "P = {got:e}, expected {expected:e}"
         );
+    }
+
+    /// With R far below P in f64, the posterior variance must stay near R
+    /// instead of rounding to zero, so the next predict still works
+    /// (PR #8 review).
+    #[test]
+    fn test_ckf_noise_below_rounding_of_p_keeps_variance() {
+        let (p, r) = (0.2, 2e-18);
+        let mut ckf = CubatureKalmanFilter::<f64, _>::initialize(
+            Identity1D,
+            vec![0.0],
+            vec![p],
+            vec![0.0],
+            vec![r],
+            1.0,
+            None,
+        )
+        .unwrap();
+        ckf.predict().unwrap();
+        ckf.update(&[0.0]).unwrap();
+        let expected = p / (p + r) * r;
+        let got = ckf.covariance()[0];
+        assert!(
+            ((got - expected) / expected).abs() < 1e-9,
+            "P = {got:e}, expected {expected:e}"
+        );
+        ckf.predict().unwrap();
     }
 }
