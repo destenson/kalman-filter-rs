@@ -460,9 +460,9 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
 /// same points mapped through the measurement function.
 ///
 /// `S = Pzz + R` is factored by Cholesky (never inverted), `K = Pxz S⁻¹`,
-/// `x+ = x + K (z - ẑ)` and `P+ = P - K S Kᵀ = P - K Pxzᵀ`, exactly
+/// `x+ = x + K (z - ẑ)` and `P+ = P - K Pxzᵀ - Pxz Kᵀ + K S Kᵀ`, exactly
 /// symmetric. Returns the new state, covariance and the innovation, only
-/// when the result is finite.
+/// when the result is finite and the covariance is PSD to working precision.
 pub(crate) fn sigma_update<T: KalmanScalar>(
     x: &[T],
     p: &[T],
@@ -494,6 +494,8 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
         w_cov,
         Some(r),
     );
+    // Keep S itself for the covariance update, and factor a copy.
+    let s_full = s.clone();
     cholesky_in_place(&mut s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Pzx = Pxzᵀ (m x n), then Kᵀ = S⁻¹ Pzx by triangular solves.
@@ -512,15 +514,32 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
         axpy(&mut new_x, y[j], &kt[j * n..(j + 1) * n]);
     }
 
-    // P+ = P - K Pxzᵀ on the upper triangle, mirrored.
+    // P+ = P - K Pxzᵀ - Pxz Kᵀ + K S Kᵀ (the sigma-point form of Joseph's
+    // update) on the upper triangle, mirrored. In exact arithmetic it equals
+    // P - K Pxzᵀ and P - K S Kᵀ, but an error in K enters it only to second
+    // order, so a K rounded by the Cholesky solve does not cancel the
+    // posterior variance to zero or below when R is tiny.
+    // First KS = K S (n x m), with K = (Kᵀ)ᵀ.
+    let mut ks = vec![T::zero(); n * m];
+    for i in 0..n {
+        for l in 0..m {
+            let mut v = T::zero();
+            for k in 0..m {
+                v = v + kt[k * n + i] * s_full[k * m + l];
+            }
+            ks[i * m + l] = v;
+        }
+    }
     let mut new_p = p[..n * n].to_vec();
     for i in 0..n {
         for j in i..n {
-            let mut v = new_p[i * n + j];
+            let mut ksk = T::zero();
+            let mut cross = T::zero();
             for l in 0..m {
-                v = v - kt[l * n + i] * pzx[l * n + j];
+                ksk = ksk + ks[i * m + l] * kt[l * n + j];
+                cross = cross + kt[l * n + i] * pzx[l * n + j] + pzx[l * n + i] * kt[l * n + j];
             }
-            new_p[i * n + j] = v;
+            new_p[i * n + j] = new_p[i * n + j] - cross + ksk;
         }
     }
     mirror_upper(&mut new_p, n);
@@ -530,6 +549,12 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     }
     if !all_finite(&new_p) {
         return Err(UpdateFailure::NonFiniteCovariance);
+    }
+    // Accept only a covariance that is PSD to working precision, as the
+    // linear update does.
+    let mut work = vec![T::zero(); n * n];
+    if !psd_to_working_precision(&new_p, n, &mut work) {
+        return Err(UpdateFailure::NotPsd);
     }
     Ok((new_x, new_p, y))
 }
