@@ -2,31 +2,146 @@ name: Rust
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "dev-main" ]
   pull_request:
-    branches: [ "master" ]
 
 env:
   CARGO_TERM_COLOR: always
+  # Every std-side feature except `opencv`, which needs a system OpenCV
+  # install and is not built in CI.
+  STD_FEATURES: "parallel tracing-subscriber prometheus-metrics nalgebra serde adskalman legacy log"
+  # Every feature that works without `std` (on top of `libm`).
+  NO_STD_FEATURES: "alloc log serde nalgebra adskalman legacy"
 
 jobs:
-  build:
-
+  # Build and test with default features, without any features, and the
+  # library's unit tests in no_std mode, on stable and on the declared
+  # rust-version.
+  test:
+    name: test (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ "stable", "1.87" ]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
     - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
     - name: Build
       run: cargo build --verbose
     - name: Run tests
       run: cargo test --verbose
     - name: Run tests without default features
       run: cargo test --verbose --no-default-features
-    - name: Add an embedded target
-      run: rustup target add thumbv7em-none-eabihf
-    - name: Build no_std
-      run: cargo build --verbose --no-default-features --features libm --target thumbv7em-none-eabihf
-    - name: Build no_std with every no_std-capable feature
-      run: cargo build --verbose --no-default-features --features libm,log,nalgebra,serde,adskalman,alloc,legacy --target thumbv7em-none-eabihf
     - name: Run unit tests in no_std mode with every no_std-capable feature
-      run: cargo test --verbose --no-default-features --features libm,log,nalgebra,serde,adskalman,alloc,legacy --lib
+      run: cargo test --verbose --no-default-features --features "libm $NO_STD_FEATURES" --lib
+
+  # Build and test with `std` plus each std-side feature on its own, and with
+  # all of them together.
+  std-features:
+    name: std features (${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ "stable", "1.87" ]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal
+    - name: Test std alone
+      run: cargo test --verbose --no-default-features --features std
+    - name: Test std with each feature on its own
+      run: |
+        for f in $STD_FEATURES; do
+          echo "::group::std,$f"
+          cargo test --verbose --no-default-features --features "std,$f"
+          echo "::endgroup::"
+        done
+    - name: Test std with every feature together
+      run: cargo test --verbose --no-default-features --features "std $STD_FEATURES"
+
+  # Build for a bare-metal target and for bare WebAssembly with `libm` alone,
+  # with each no_std feature on its own, and with all of them together.
+  no-std:
+    name: no_std ${{ matrix.target }} (${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ "stable", "1.87" ]
+        target: [ "thumbv7em-none-eabihf", "wasm32-unknown-unknown" ]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --target ${{ matrix.target }}
+    - name: Build with libm alone
+      run: cargo build --verbose --no-default-features --features libm --target ${{ matrix.target }}
+    - name: Build with libm and each no_std feature on its own
+      run: |
+        for f in $NO_STD_FEATURES; do
+          echo "::group::libm,$f"
+          cargo build --verbose --no-default-features --features "libm,$f" --target ${{ matrix.target }}
+          echo "::endgroup::"
+        done
+    - name: Build with every no_std feature together
+      run: cargo build --verbose --no-default-features --features "libm $NO_STD_FEATURES" --target ${{ matrix.target }}
+
+  # Clippy reports warnings without failing the build; only errors fail it.
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install stable --profile minimal --component clippy --target thumbv7em-none-eabihf
+    - name: Clippy with default features
+      run: cargo clippy --all-targets
+    # Benches are left out here: the adskalman comparison bench does not
+    # compile against the current adskalman API.
+    - name: Clippy with every std-side feature
+      run: cargo clippy --lib --tests --examples --features "$STD_FEATURES"
+    - name: Clippy no_std with every no_std feature
+      run: cargo clippy --lib --no-default-features --features "libm $NO_STD_FEATURES" --target thumbv7em-none-eabihf
+
+  # On pushes to master and dev-main (merges included), test every
+  # combination of the std-side features, split into four jobs by whether
+  # `parallel` and `nalgebra` are on.
+  std-feature-powerset:
+    name: every std feature combination (${{ matrix.base }})
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        base: [ "std", "std,parallel", "std,nalgebra", "std,parallel,nalgebra" ]
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install stable --profile minimal
+    - name: Test every combination
+      run: .github/scripts/feature-powerset.sh "${{ matrix.base }}" "tracing-subscriber prometheus-metrics serde adskalman legacy log" -- test
+
+  # On pushes to master and dev-main (merges included), run the library's
+  # unit tests on the host and build for each no_std target with every
+  # combination of the no_std features.
+  no-std-feature-powerset:
+    name: every no_std feature combination
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install stable --profile minimal --target thumbv7em-none-eabihf --target wasm32-unknown-unknown
+    - name: Unit tests on the host for every combination
+      run: .github/scripts/feature-powerset.sh libm "$NO_STD_FEATURES" -- test --lib
+    - name: Build for thumbv7em-none-eabihf with every combination
+      run: .github/scripts/feature-powerset.sh libm "$NO_STD_FEATURES" -- build --target thumbv7em-none-eabihf
+    - name: Build for wasm32-unknown-unknown with every combination
+      run: .github/scripts/feature-powerset.sh libm "$NO_STD_FEATURES" -- build --target wasm32-unknown-unknown
