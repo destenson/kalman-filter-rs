@@ -60,7 +60,7 @@
 use crate::prelude::*;
 
 use crate::filter::KalmanFilter;
-use crate::linalg::all_finite;
+use crate::linalg::{all_finite, axpy, dot_from};
 use crate::logging::{
     check_numerical_stability, format_innovation, format_matrix, format_state,
     log_filter_dimensions, state_norm,
@@ -244,22 +244,23 @@ where
 
         // P = F * P * F^T + Q
         // First compute F * P
+        // (k outside j, so the inner loop walks rows contiguously; each entry
+        // still sums over k in the same order)
         let mut fp = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for k in 0..n {
-                    fp[i * n + j] = fp[i * n + j] + F[i * n + k] * self.P[k * n + j];
-                }
+            let out_i = &mut fp[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(out_i, F[i * n + k], &self.P[k * n..(k + 1) * n]);
             }
         }
 
         // Then compute (F * P) * F^T + Q
         let mut new_p = self.Q.clone();
         for i in 0..n {
+            let a_i = &fp[i * n..(i + 1) * n];
             for j in 0..n {
-                for k in 0..n {
-                    new_p[i * n + j] = new_p[i * n + j] + fp[i * n + k] * F[j * n + k];
-                }
+                let ij = i * n + j;
+                new_p[ij] = dot_from(new_p[ij], a_i, &F[j * n..(j + 1) * n]);
             }
         }
 
@@ -337,20 +338,19 @@ where
         // First compute H * P
         let mut hp = vec![T::zero(); m * n];
         for i in 0..m {
-            for j in 0..n {
-                for k in 0..n {
-                    hp[i * n + j] = hp[i * n + j] + H[i * n + k] * self.P[k * n + j];
-                }
+            let out_i = &mut hp[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(out_i, H[i * n + k], &self.P[k * n..(k + 1) * n]);
             }
         }
 
         // Then compute S = (H * P) * H^T + R
         let mut s = self.R.clone();
         for i in 0..m {
+            let a_i = &hp[i * n..(i + 1) * n];
             for j in 0..m {
-                for k in 0..n {
-                    s[i * m + j] = s[i * m + j] + hp[i * n + k] * H[j * n + k];
-                }
+                let ij = i * m + j;
+                s[ij] = dot_from(s[ij], a_i, &H[j * n..(j + 1) * n]);
             }
         }
 
@@ -367,20 +367,19 @@ where
         // First compute P * H^T
         let mut ph_t = vec![T::zero(); n * m];
         for i in 0..n {
+            let a_i = &self.P[i * n..(i + 1) * n];
             for j in 0..m {
-                for k in 0..n {
-                    ph_t[i * m + j] = ph_t[i * m + j] + self.P[i * n + k] * H[j * n + k];
-                }
+                let ij = i * m + j;
+                ph_t[ij] = dot_from(ph_t[ij], a_i, &H[j * n..(j + 1) * n]);
             }
         }
 
         // Then compute K = (P * H^T) * S^-1
         let mut k = vec![T::zero(); n * m];
         for i in 0..n {
-            for j in 0..m {
-                for l in 0..m {
-                    k[i * m + j] = k[i * m + j] + ph_t[i * m + l] * s_inv[l * m + j];
-                }
+            let out_i = &mut k[i * m..(i + 1) * m];
+            for l in 0..m {
+                axpy(out_i, ph_t[i * m + l], &s_inv[l * m..(l + 1) * m]);
             }
         }
 
@@ -395,10 +394,9 @@ where
         // First compute K * H
         let mut kh = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for l in 0..m {
-                    kh[i * n + j] = kh[i * n + j] + k[i * m + l] * H[l * n + j];
-                }
+            let out_i = &mut kh[i * n..(i + 1) * n];
+            for l in 0..m {
+                axpy(out_i, k[i * m + l], &H[l * n..(l + 1) * n]);
             }
         }
 
@@ -413,10 +411,9 @@ where
         // Finally compute P = (I - K * H) * P
         let mut new_p = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for l in 0..n {
-                    new_p[i * n + j] = new_p[i * n + j] + i_kh[i * n + l] * self.P[l * n + j];
-                }
+            let out_i = &mut new_p[i * n..(i + 1) * n];
+            for l in 0..n {
+                axpy(out_i, i_kh[i * n + l], &self.P[l * n..(l + 1) * n]);
             }
         }
 
@@ -442,20 +439,19 @@ where
         let step = T::from(step_size).unwrap();
         let mut jacobian = vec![T::zero(); n * n];
 
+        // One probe buffer is reused for every perturbation.
+        let mut probe = self.x.clone();
         for j in 0..n {
-            // Perturb state in j-th dimension
-            let mut state_plus = self.x.clone();
-            let mut state_minus = self.x.clone();
-            state_plus[j] = state_plus[j] + step;
-            state_minus[j] = state_minus[j] - step;
-
-            // Compute f(x + h) and f(x - h)
-            let f_plus =
-                self.system
-                    .state_transition(&state_plus, self.control.as_deref(), self.dt);
-            let f_minus =
-                self.system
-                    .state_transition(&state_minus, self.control.as_deref(), self.dt);
+            // Compute f(x + h) and f(x - h), perturbing the j-th dimension
+            probe[j] = self.x[j] + step;
+            let f_plus = self
+                .system
+                .state_transition(&probe, self.control.as_deref(), self.dt);
+            probe[j] = self.x[j] - step;
+            let f_minus = self
+                .system
+                .state_transition(&probe, self.control.as_deref(), self.dt);
+            probe[j] = self.x[j];
 
             // Finite difference: (f(x+h) - f(x-h)) / (2h)
             for i in 0..n {
@@ -473,16 +469,15 @@ where
         let step = T::from(step_size).unwrap();
         let mut jacobian = vec![T::zero(); m * n];
 
+        // One probe buffer is reused for every perturbation.
+        let mut probe = self.x.clone();
         for j in 0..n {
-            // Perturb state in j-th dimension
-            let mut state_plus = self.x.clone();
-            let mut state_minus = self.x.clone();
-            state_plus[j] = state_plus[j] + step;
-            state_minus[j] = state_minus[j] - step;
-
-            // Compute h(x + h) and h(x - h)
-            let h_plus = self.system.measurement(&state_plus);
-            let h_minus = self.system.measurement(&state_minus);
+            // Compute h(x + h) and h(x - h), perturbing the j-th dimension
+            probe[j] = self.x[j] + step;
+            let h_plus = self.system.measurement(&probe);
+            probe[j] = self.x[j] - step;
+            let h_minus = self.system.measurement(&probe);
+            probe[j] = self.x[j];
 
             // Finite difference: (h(x+h) - h(x-h)) / (2h)
             for i in 0..m {

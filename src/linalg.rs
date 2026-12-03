@@ -38,7 +38,33 @@ pub(crate) enum CholeskyError {
 }
 
 fn dot<T: Float>(a: &[T], b: &[T]) -> T {
-    a.iter().zip(b).fold(T::zero(), |acc, (&x, &y)| acc + x * y)
+    dot_from(T::zero(), a, b)
+}
+
+/// `acc + a[0] b[0] + a[1] b[1] + ...`, added strictly left to right, so it
+/// gives the same result as the equivalent indexed loop. Iterating over the
+/// slices avoids a bounds check per element.
+#[inline]
+pub(crate) fn dot_from<T: Float>(acc: T, a: &[T], b: &[T]) -> T {
+    a.iter().zip(b).fold(acc, |acc, (&x, &y)| acc + x * y)
+}
+
+/// `out[i] = out[i] + alpha * x[i]` for each `i`. Each entry is computed
+/// exactly as in the equivalent indexed loop; iterating over the slices avoids
+/// the bounds checks and lets the compiler vectorise where the target can.
+#[inline]
+pub(crate) fn axpy<T: Float>(out: &mut [T], alpha: T, x: &[T]) {
+    for (o, &v) in out.iter_mut().zip(x) {
+        *o = *o + alpha * v;
+    }
+}
+
+/// `out[i] = out[i] - alpha * x[i]` for each `i` (see [`axpy`]).
+#[inline]
+pub(crate) fn axmy<T: Float>(out: &mut [T], alpha: T, x: &[T]) {
+    for (o, &v) in out.iter_mut().zip(x) {
+        *o = *o - alpha * v;
+    }
 }
 
 /// In-place Cholesky `S = L Lᵀ` of an `m x m` matrix. Only the lower triangle is
@@ -71,30 +97,29 @@ pub(crate) fn cholesky_in_place<T: Float>(
 /// Solve `L Lᵀ X = B` in place, where `l` holds the factor from
 /// [`cholesky_in_place`] (`m x m`) and `x` holds `B` (`m x n`, row-major).
 pub(crate) fn cholesky_solve_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
-    // Forward: L Y = B.
+    // Forward: L Y = B. Rows before j are already solved.
     for j in 0..m {
+        let (done, rest) = x.split_at_mut(j * n);
+        let row_j = &mut rest[..n];
         for k in 0..j {
-            let l_jk = l[j * m + k];
-            for c in 0..n {
-                x[j * n + c] = x[j * n + c] - l_jk * x[k * n + c];
-            }
+            axmy(row_j, l[j * m + k], &done[k * n..(k + 1) * n]);
         }
         let l_jj = l[j * m + j];
-        for c in 0..n {
-            x[j * n + c] = x[j * n + c] / l_jj;
+        for v in row_j.iter_mut() {
+            *v = *v / l_jj;
         }
     }
-    // Backward: Lᵀ X = Y.
+    // Backward: Lᵀ X = Y. Rows after j are already solved.
     for j in (0..m).rev() {
+        let (head, done) = x.split_at_mut((j + 1) * n);
+        let row_j = &mut head[j * n..];
         for k in j + 1..m {
-            let l_kj = l[k * m + j];
-            for c in 0..n {
-                x[j * n + c] = x[j * n + c] - l_kj * x[k * n + c];
-            }
+            let r = (k - j - 1) * n;
+            axmy(row_j, l[k * m + j], &done[r..r + n]);
         }
         let l_jj = l[j * m + j];
-        for c in 0..n {
-            x[j * n + c] = x[j * n + c] / l_jj;
+        for v in row_j.iter_mut() {
+            *v = *v / l_jj;
         }
     }
 }
@@ -137,14 +162,15 @@ pub(crate) fn is_psd<T: KalmanScalar>(a: &[T], n: usize) -> bool {
 }
 
 /// `true` when the symmetric `p` is PSD to working precision: it factors after
-/// a diagonal shift proportional to its largest variance.
-pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize) -> bool {
+/// a diagonal shift proportional to its largest variance. `work` is scratch
+/// space of the same length as `p`; its contents are overwritten.
+pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize, work: &mut [T]) -> bool {
     let max_var = (0..n).fold(T::zero(), |acc, i| acc.max(p[i * n + i]));
     let eps = <T as Float>::epsilon();
     let shift = eps.sqrt() * eps.sqrt().sqrt() * max_var + T::min_positive_value();
-    let mut work = p.to_vec();
+    work.copy_from_slice(p);
     for i in 0..n {
         work[i * n + i] = work[i * n + i] + shift;
     }
-    cholesky_in_place(&mut work, n, T::zero()).is_ok()
+    cholesky_in_place(work, n, T::zero()).is_ok()
 }

@@ -3,6 +3,8 @@
 
 use crate::prelude::*;
 
+use crate::linalg::{axpy, dot_from};
+
 use crate::filter::KalmanFilter;
 use crate::information::{InformationForm, InformationMatrix, InformationVector};
 use crate::logging::{
@@ -99,6 +101,19 @@ impl<T: KalmanScalar> InformationState<T> {
         );
 
         Ok(Self { Y, y, dim })
+    }
+
+    /// `x = P·y` for a covariance `P = Y^-1` the caller already recovered, so a
+    /// step that needs both the state and the covariance inverts `Y` once.
+    /// Computes exactly what `recover_state` computes.
+    pub(crate) fn state_from_covariance(&self, covariance: &[T]) -> Vec<T> {
+        let mut state = vec![T::zero(); self.dim];
+        for i in 0..self.dim {
+            for j in 0..self.dim {
+                state[i] = state[i] + covariance[i * self.dim + j] * self.y[j];
+            }
+        }
+        state
     }
 }
 
@@ -267,34 +282,33 @@ impl<T: KalmanScalar> InformationFilter<T> {
     pub fn predict(&mut self) -> KalmanResult<()> {
         let n = self.state_dim;
 
-        let prior_state = self.state.recover_state()?;
+        // Step 1: Compute Y_k-1^-1 (covariance form), and the prior state
+        // x_k-1 = Y_k-1^-1·y_k-1 from it, so Y is inverted only once.
+        let P_prev = self.state.recover_covariance()?;
+        let prior_state = self.state.state_from_covariance(&P_prev);
         debug!(
             "Information Filter predict: {} prior_norm={:.4}",
             format_state(&prior_state, "state"),
             state_norm(&prior_state)
         );
 
-        // Step 1: Compute Y_k-1^-1 (covariance form)
-        let P_prev = self.state.recover_covariance()?;
-
         // Step 2: Compute F·P·F^T + Q
         // First compute F·P
         let mut FP = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for k in 0..n {
-                    FP[i * n + j] = FP[i * n + j] + self.F[i * n + k] * P_prev[k * n + j];
-                }
+            let out_i = &mut FP[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(out_i, self.F[i * n + k], &P_prev[k * n..(k + 1) * n]);
             }
         }
 
         // Then compute F·P·F^T + Q
         let mut P_pred = self.Q.clone();
         for i in 0..n {
+            let a_i = &FP[i * n..(i + 1) * n];
             for j in 0..n {
-                for k in 0..n {
-                    P_pred[i * n + j] = P_pred[i * n + j] + FP[i * n + k] * self.F[j * n + k];
-                }
+                let ij = i * n + j;
+                P_pred[ij] = dot_from(P_pred[ij], a_i, &self.F[j * n..(j + 1) * n]);
             }
         }
 
@@ -302,8 +316,8 @@ impl<T: KalmanScalar> InformationFilter<T> {
         let Y_pred = KalmanFilter::<T>::invert_matrix(&P_pred, n)?;
 
         // Step 4: Compute y_k|k-1 = Y_k|k-1·F·Y_k-1^-1·y_k-1
-        // First recover previous state: x_k-1 = Y_k-1^-1·y_k-1
-        let x_prev = self.state.recover_state()?;
+        // The previous state x_k-1 = Y_k-1^-1·y_k-1 was recovered above.
+        let x_prev = prior_state;
 
         // Then compute F·x_k-1
         let mut Fx = vec![T::zero(); n];
@@ -361,21 +375,18 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // First compute H^T·R^-1
         let mut HtR_inv = vec![T::zero(); n * m];
         for i in 0..n {
-            for j in 0..m {
-                for k in 0..m {
-                    HtR_inv[i * m + j] = HtR_inv[i * m + j] + self.H[k * n + i] * R_inv[k * m + j];
-                }
+            let out_i = &mut HtR_inv[i * m..(i + 1) * m];
+            for k in 0..m {
+                axpy(out_i, self.H[k * n + i], &R_inv[k * m..(k + 1) * m]);
             }
         }
 
         // Then compute H^T·R^-1·H
         let mut delta_Y = vec![T::zero(); n * n];
         for i in 0..n {
-            for j in 0..n {
-                for k in 0..m {
-                    delta_Y[i * n + j] =
-                        delta_Y[i * n + j] + HtR_inv[i * m + k] * self.H[k * n + j];
-                }
+            let out_i = &mut delta_Y[i * n..(i + 1) * n];
+            for k in 0..m {
+                axpy(out_i, HtR_inv[i * m + k], &self.H[k * n..(k + 1) * n]);
             }
         }
 
@@ -429,20 +440,17 @@ impl<T: KalmanScalar> InformationFilter<T> {
             // Compute H^T·R^-1
             let mut HtR_inv = vec![T::zero(); n * m];
             for i in 0..n {
-                for j in 0..m {
-                    for k in 0..m {
-                        HtR_inv[i * m + j] = HtR_inv[i * m + j] + H[k * n + i] * R_inv[k * m + j];
-                    }
+                let out_i = &mut HtR_inv[i * m..(i + 1) * m];
+                for k in 0..m {
+                    axpy(out_i, H[k * n + i], &R_inv[k * m..(k + 1) * m]);
                 }
             }
 
             // Add H^T·R^-1·H to total
             for i in 0..n {
-                for j in 0..n {
-                    for k in 0..m {
-                        total_delta_Y[i * n + j] =
-                            total_delta_Y[i * n + j] + HtR_inv[i * m + k] * H[k * n + j];
-                    }
+                let out_i = &mut total_delta_Y[i * n..(i + 1) * n];
+                for k in 0..m {
+                    axpy(out_i, HtR_inv[i * m + k], &H[k * n..(k + 1) * n]);
                 }
             }
 
