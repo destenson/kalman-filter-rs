@@ -88,6 +88,9 @@ pub(crate) fn factor_error(e: CholeskyError, what: &str) -> KalmanError {
 /// above a tolerance relative to its own diagonal entry, so the verdict does
 /// not depend on the scale of `a`.
 pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> KalmanResult<Vec<T>> {
+    #[cfg(feature = "prometheus-metrics")]
+    let _timer = crate::metrics::MetricsTimer::start();
+
     let mut l = vec![T::zero(); n * n];
     factor_spd(a, n, &mut l).map_err(|e| factor_error(e, what))?;
     let mut inv = vec![T::zero(); n * n];
@@ -96,6 +99,10 @@ pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> Kal
     }
     cholesky_solve_rows(&l, &mut inv, n, n);
     mirror_upper(&mut inv, n);
+
+    #[cfg(feature = "prometheus-metrics")]
+    _timer.finish_matrix_inversion();
+
     Ok(inv)
 }
 
