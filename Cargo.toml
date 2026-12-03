@@ -1,6 +1,6 @@
 [package]
 name = "kalman_filters"
-version = "1.0.2"
+version = "1.1.0"
 authors = ["Dennis E <git+kalman-filters@destenson.digital>", "Claude AI Assistant"]
 license = "MIT"
 edition = "2021"

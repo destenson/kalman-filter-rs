@@ -1,14 +1,36 @@
 # Changelog
 
-## [Unreleased]
+## [1.1.0]
+
+The minimum Rust version is now declared, results of the nonlinear and information filters change in the last digits, and some updates that used to store NaN or an invalid covariance now return an error instead. See **Changed behaviour**.
 
 ### Added
 
-- `no_std` support. With the default features off and the new `libm` feature on, the crate builds on `core` + `alloc` (for example for `thumbv7em-none-eabihf`), with `libm` supplying float math. The linear, extended, unscented, cubature, information and extended information filters work without `std`, as do the `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. Builds that already turn off the default features without enabling `libm` are unchanged.
+- `no_std` support. With the default features off and the new `libm` feature on, the crate builds on `core` + `alloc` (for example for `thumbv7em-none-eabihf` or `wasm32-unknown-unknown`), with `libm` supplying float math. The linear, extended, unscented, cubature, information and extended information filters work without `std`, as do the `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features. The particle and ensemble filters, the distributed, consensus and sparse information filters, and the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`. Builds that already turn off the default features without enabling `libm` are unchanged.
+- In `no_std` builds, `KalmanError` implements `core::error::Error`. Builds with `std` implement `std::error::Error` as before.
+- `rust-version = "1.87"` is declared in `Cargo.toml`, so older compilers give a clear error. Every build needs Rust 1.87, because `nalgebra` 0.34 requires it, and Cargo before 1.85 cannot read the manifest of its `nalgebra-macros` dependency even when the `nalgebra` feature is off.
+
+### Fixed
+
+- `UnscentedKalmanFilter` and `CubatureKalmanFilter` updates use a numerically robust covariance update. Points are drawn from the predicted state and covariance at update time, and the posterior is accumulated as `Σ wᵢ (δxᵢ − K δzᵢ)(δxᵢ − K δzᵢ)ᵀ + K R Kᵀ`, the sigma-point form of the Joseph update. When the measurement noise is far smaller than the predicted variance, the posterior variance stays close to its true value instead of rounding to zero, which made the next predict fail, or to a value many times too large.
+- `UnscentedKalmanFilter` and `CubatureKalmanFilter` updates solve with the innovation covariance by Cholesky instead of inverting it by Gauss-Jordan with a fixed 1e-10 pivot cutoff.
+- `ExtendedKalmanFilter` and `StaticKalmanFilter` use the same Cholesky solve and Joseph-form update as `KalmanFilter`. `StaticKalmanFilter` gives the same results as `KalmanFilter` for the same model, and still makes no heap allocations.
+- The information filters and `EnsembleKalmanFilter` invert matrices by Cholesky with a pivot test relative to each matrix's own scale, so whether a matrix counts as singular no longer depends on the model's units. A covariance whose inverse would overflow (such as `[1e-310]`) is rejected with `SingularMatrix` instead of producing an infinite information matrix.
+- `InformationFilter::predict`, `update` and `fuse_measurements` inverted the information matrix after every step only to print a debug line. A singular information matrix, which is a valid state, made the step return an error after it had already been applied. The inversion now runs only when debug logging is on, and a failure is logged instead of returned.
+- With `prometheus-metrics`, `kalman_filter_matrix_inversion_duration_seconds` again records the inversions done by the information filters, the information builder and the ensemble filter.
 
 ### Changed
 
 - The `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber` features now turn on `std`.
+- Faster filters with fewer allocations. Matrix products walk rows contiguously instead of indexed triple loops, scratch buffers are allocated once per call instead of once per sigma point or Jacobian column, and the information filters invert the information matrix once per predict instead of two or three times. On x86-64 with `f64` this is 1.5x to 2.8x faster at state sizes 12 and 32, and UKF and CKF allocations per step drop by about 70 percent. `KalmanFilter`'s results are bit-for-bit unchanged.
+
+### Changed behaviour
+
+- Results of the extended, unscented, cubature, information and ensemble filters change in the last digits, because they now use Cholesky instead of Gauss-Jordan. UKF and CKF results also change slightly because the update draws its points from the predicted covariance, which includes the process noise.
+- `ExtendedKalmanFilter`, `UnscentedKalmanFilter`, `CubatureKalmanFilter` and `StaticKalmanFilter` updates return `SingularMatrix` or `FilterDivergence`, and leave the filter unchanged, when the result would not be finite or the covariance would not be positive semi-definite. They used to store it. `ExtendedKalmanFilter::update` also returns `FilterDivergence` for a NaN or infinite measurement.
+- `UnscentedKalmanFilter` and `CubatureKalmanFilter` updates return an error when the predicted covariance cannot be factored. Repeated updates without a predict in between are now consistent. The public `sigma_points` and `cubature_points` fields still hold the points propagated by predict.
+- `StaticKalmanFilter::predict` skips a step that would produce a NaN or infinite estimate and logs it, like `KalmanFilter::predict`.
+- `InformationFilter` steps no longer return an error when the information matrix is singular. Some debug and trace lines from the information filters' internal state recovery no longer appear.
 
 ## [1.0.2]
 
