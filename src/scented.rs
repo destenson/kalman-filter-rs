@@ -460,4 +460,29 @@ mod tests {
             Err(_) => assert_eq!(ckf.covariance()[0], before),
         }
     }
+
+    /// With variances near the top of the f64 range, the update must not
+    /// overflow when the posterior is representable (PR #8 review).
+    #[test]
+    fn test_ckf_huge_covariance_f64_does_not_overflow() {
+        let (p, r) = (1e308, 1e306);
+        let mut ckf = CubatureKalmanFilter::<f64, _>::initialize(
+            Identity1D,
+            vec![0.0],
+            vec![p],
+            vec![0.0],
+            vec![r],
+            1.0,
+            None,
+        )
+        .unwrap();
+        ckf.predict().unwrap();
+        ckf.update(&[0.0]).unwrap();
+        let expected = p / (p + r) * r;
+        let got = ckf.covariance()[0];
+        assert!(
+            ((got - expected) / expected).abs() < 1e-9,
+            "P = {got:e}, expected {expected:e}"
+        );
+    }
 }
