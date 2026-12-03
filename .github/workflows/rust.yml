@@ -126,6 +126,11 @@ jobs:
     - name: Install toolchain
       run: rustup toolchain install stable --profile minimal
     - name: Test every combination
+      env:
+        # Without these, the test binaries built for each combination fill
+        # the runner's disk.
+        CARGO_INCREMENTAL: "0"
+        POWERSET_CLEAN_PACKAGE: kalman_filters
       run: .github/scripts/feature-powerset.sh "${{ matrix.base }}" "tracing-subscriber prometheus-metrics serde adskalman legacy log" -- test
 
   # On pushes to master and dev-main (merges included), run the library's
