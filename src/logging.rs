@@ -109,13 +109,14 @@ pub fn matrix_condition_estimate<T: KalmanScalar>(matrix: &[T], size: usize) -> 
             .sum::<f64>(),
     );
 
-    // Find minimum diagonal element as estimate of smallest eigenvalue
+    // Find minimum diagonal element as estimate of smallest eigenvalue. A zero
+    // diagonal makes the estimate infinite (singular), so zeros are not skipped.
     let mut min_diag = f64::MAX;
     for i in 0..size {
         let idx = i * size + i;
         if idx < matrix.len() {
             let val = num_traits::Float::abs(KalmanScalar::to_f64(&matrix[idx]));
-            if val < min_diag && val > 0.0f64 {
+            if val < min_diag {
                 min_diag = val;
             }
         }
@@ -247,6 +248,18 @@ pub fn check_numerical_stability<T: KalmanScalar>(covariance: &[T], size: usize,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_condition_estimate_singular_is_infinite() {
+        // A zero on the diagonal means the matrix is singular.
+        let singular = [1.0f64, 0.0, 0.0, 0.0];
+        assert!(matrix_condition_estimate(&singular, 2).is_infinite());
+        assert!(is_near_singular(&singular, 2, 1e-10));
+
+        let identity = [1.0f64, 0.0, 0.0, 1.0];
+        let cond = matrix_condition_estimate(&identity, 2);
+        assert!((cond - 2.0f64.sqrt()).abs() < 1e-12, "cond = {cond}");
+    }
 
     #[test]
     fn test_matrix_formatter() {
