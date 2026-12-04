@@ -271,10 +271,10 @@ RUST_LOG=debug cargo run
 
 The library is optimized for:
 - **Cache efficiency**: Row-major matrix storage
-- **Numerical stability**: Joseph-form update and exact covariance symmetry in `KalmanFilter`, condition checking
+- **Numerical stability**: Joseph-form update and exact covariance symmetry in the linear and extended filters, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
 
-The Joseph-form update applies to the dynamic-dimension `KalmanFilter`. `StaticKalmanFilter`, the Extended Kalman Filter and the Information Filter still use the simple `P = (I - KH)P` form. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). No parallelism is implemented yet (see the `parallel` feature above).
+`KalmanFilter`, `StaticKalmanFilter` and the Extended Kalman Filter use the Joseph-form covariance update, and the Unscented and Cubature filters use its sigma-point form. The Information Filter updates in information form (adding `HᵀR⁻¹H` to the information matrix), so it has no `P = (I - KH)P` step. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). No parallelism is implemented yet (see the `parallel` feature above).
 
 ## Examples
 
