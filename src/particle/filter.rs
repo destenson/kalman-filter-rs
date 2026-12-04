@@ -260,6 +260,92 @@ where
             .iter()
             .map(|p| likelihood_fn(&p.state, measurement))
             .collect();
+        self.apply_likelihoods(
+            &likelihoods,
+            #[cfg(feature = "prometheus-metrics")]
+            _timer,
+        )
+    }
+
+    /// Update step with a Gaussian measurement model.
+    ///
+    /// `measurement_fn` maps a particle's state to the measurement it predicts.
+    /// Each particle is weighted by the Gaussian likelihood of `measurement`
+    /// around that prediction, with independent noise per component whose
+    /// standard deviations are `measurement_noise_std`. Use [`Self::update`]
+    /// for any other likelihood.
+    ///
+    /// Returns `DimensionMismatch` if `measurement` or a prediction does not
+    /// have one entry per `measurement_noise_std` entry, and
+    /// `BuilderIncomplete` if a standard deviation is not finite and greater
+    /// than 0. The weights are unchanged when an error is returned.
+    pub fn update_gaussian<H>(&mut self, measurement: &[T], measurement_fn: H) -> KalmanResult<()>
+    where
+        H: Fn(&[T]) -> Vec<T>,
+    {
+        #[cfg(feature = "prometheus-metrics")]
+        let _timer = crate::metrics::MetricsTimer::start();
+
+        debug!(
+            "Particle Filter Gaussian update: {}",
+            format_state(measurement, "measurement")
+        );
+
+        let m = self.measurement_noise_std.len();
+        if measurement.len() != m {
+            return Err(KalmanError::DimensionMismatch {
+                expected: (m, 1),
+                actual: (measurement.len(), 1),
+            });
+        }
+        if let Some(bad) = self
+            .measurement_noise_std
+            .iter()
+            .find(|s| !s.is_finite() || **s <= T::zero())
+        {
+            return Err(KalmanError::BuilderIncomplete(format!(
+                "measurement_noise_std (every entry must be finite and greater than 0, got {})",
+                KalmanScalar::to_f64(bad)
+            )));
+        }
+
+        // likelihood = exp(-1/2 * sum(((z_i - h_i) / std_i)^2)); the
+        // normalising constant is the same for every particle and cancels.
+        let half = T::from(0.5).unwrap();
+        let mut likelihoods = Vec::with_capacity(self.particles.len());
+        for particle in &self.particles {
+            let predicted = measurement_fn(&particle.state);
+            if predicted.len() != m {
+                return Err(KalmanError::DimensionMismatch {
+                    expected: (m, 1),
+                    actual: (predicted.len(), 1),
+                });
+            }
+            let mut sq = T::zero();
+            for ((&z, &h), &std) in measurement
+                .iter()
+                .zip(&predicted)
+                .zip(&self.measurement_noise_std)
+            {
+                let r = (z - h) / std;
+                sq = sq + r * r;
+            }
+            likelihoods.push((-half * sq).exp());
+        }
+        self.apply_likelihoods(
+            &likelihoods,
+            #[cfg(feature = "prometheus-metrics")]
+            _timer,
+        )
+    }
+
+    /// Reweight the particles by `likelihoods` (one per particle) and resample
+    /// if the effective sample size falls below the threshold.
+    fn apply_likelihoods(
+        &mut self,
+        likelihoods: &[T],
+        #[cfg(feature = "prometheus-metrics")] _timer: crate::metrics::MetricsTimer,
+    ) -> KalmanResult<()> {
         if likelihoods.iter().any(|l| !l.is_finite()) {
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("pf", "divergence");
@@ -280,7 +366,7 @@ where
                 particle.log_weight = log_uniform;
             }
         } else {
-            self.normalize_with_likelihoods(&likelihoods);
+            self.normalize_with_likelihoods(likelihoods);
         }
 
         // Check for particle degeneracy and resample if needed
@@ -735,5 +821,86 @@ mod tests {
             0.1
         )
         .is_ok());
+    }
+
+    /// A two-particle, one-measurement filter with the particles at 0 and 1
+    /// and equal weights. Resampling is off so the weights can be inspected.
+    fn two_particle_filter(noise_std: Vec<f64>) -> ParticleFilter<f64> {
+        let mut pf = ParticleFilter::<f64>::initialize(
+            1,
+            2,
+            vec![0.0],
+            vec![0.0],
+            vec![0.1],
+            noise_std,
+            0.1,
+        )
+        .unwrap();
+        pf.particles[1].state[0] = 1.0;
+        pf.ess_threshold = 0.0;
+        pf
+    }
+
+    #[test]
+    fn test_update_gaussian_weights_by_measurement_noise_std() {
+        let mut pf = two_particle_filter(vec![1.0]);
+        pf.update_gaussian(&[0.0], |x| vec![x[0]]).unwrap();
+        // The likelihood ratio of the particle at 1 to the one at 0 is
+        // exp(-1/2 * (1 / std)^2).
+        let ratio = pf.particles[1].weight / pf.particles[0].weight;
+        assert!((ratio - (-0.5f64).exp()).abs() < 1e-12, "ratio = {ratio}");
+
+        // A smaller std sharpens the likelihood.
+        let mut pf = two_particle_filter(vec![0.5]);
+        pf.update_gaussian(&[0.0], |x| vec![x[0]]).unwrap();
+        let ratio = pf.particles[1].weight / pf.particles[0].weight;
+        assert!((ratio - (-2.0f64).exp()).abs() < 1e-12, "ratio = {ratio}");
+    }
+
+    #[test]
+    fn test_update_gaussian_matches_update_with_the_same_likelihood() {
+        let mut a = two_particle_filter(vec![0.7]);
+        let mut b = two_particle_filter(vec![0.7]);
+        a.update_gaussian(&[0.3], |x| vec![2.0 * x[0]]).unwrap();
+        b.update(&[0.3], |x, z| {
+            let r = (z[0] - 2.0 * x[0]) / 0.7;
+            (-0.5 * r * r).exp()
+        })
+        .unwrap();
+        for (pa, pb) in a.particles.iter().zip(&b.particles) {
+            assert!((pa.weight - pb.weight).abs() < 1e-15);
+        }
+    }
+
+    #[test]
+    fn test_update_gaussian_rejects_bad_input_without_changing_weights() {
+        let mut pf = two_particle_filter(vec![1.0]);
+        let before: Vec<f64> = pf.particles.iter().map(|p| p.weight).collect();
+        let weights =
+            |pf: &ParticleFilter<f64>| pf.particles.iter().map(|p| p.weight).collect::<Vec<_>>();
+
+        // Measurement length differs from measurement_noise_std.
+        assert!(matches!(
+            pf.update_gaussian(&[0.0, 0.0], |x| vec![x[0]]),
+            Err(KalmanError::DimensionMismatch { .. })
+        ));
+        // Prediction length differs from measurement_noise_std.
+        assert!(matches!(
+            pf.update_gaussian(&[0.0], |x| vec![x[0], x[0]]),
+            Err(KalmanError::DimensionMismatch { .. })
+        ));
+        assert_eq!(weights(&pf), before);
+
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            let mut pf = two_particle_filter(vec![bad]);
+            assert!(
+                matches!(
+                    pf.update_gaussian(&[0.0], |x| vec![x[0]]),
+                    Err(KalmanError::BuilderIncomplete(_))
+                ),
+                "accepted std {bad}"
+            );
+            assert_eq!(weights(&pf), before);
+        }
     }
 }
