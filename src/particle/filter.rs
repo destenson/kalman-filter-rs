@@ -705,8 +705,15 @@ mod tests {
 
     #[test]
     fn test_zero_particles_is_rejected() {
-        let result =
-            ParticleFilter::<f64>::new(1, 0, vec![0.0], vec![1.0], vec![0.1], vec![0.1], 0.1);
+        let result = ParticleFilter::<f64>::initialize(
+            1,
+            0,
+            vec![0.0],
+            vec![1.0],
+            vec![0.1],
+            vec![0.1],
+            0.1,
+        );
         assert!(matches!(result, Err(KalmanError::BuilderIncomplete(_))));
 
         let result = crate::builders::ParticleFilterBuilder::<f64>::new(1, 0)
@@ -719,9 +726,15 @@ mod tests {
         assert!(matches!(result, Err(KalmanError::BuilderIncomplete(_))));
 
         // One particle is the smallest valid filter.
-        assert!(
-            ParticleFilter::<f64>::new(1, 1, vec![0.0], vec![1.0], vec![0.1], vec![0.1], 0.1)
-                .is_ok()
-        );
+        assert!(ParticleFilter::<f64>::initialize(
+            1,
+            1,
+            vec![0.0],
+            vec![1.0],
+            vec![0.1],
+            vec![0.1],
+            0.1
+        )
+        .is_ok());
     }
 }

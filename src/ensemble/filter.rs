@@ -590,45 +590,24 @@ mod tests {
 
     #[test]
     fn test_ensemble_smaller_than_two_is_rejected() {
-        for size in [0, 1] {
-            let result = EnsembleKalmanFilter::new(
-                SimpleNonlinearSystem,
-                vec![1.0, 0.5],
-                vec![0.1, 0.1],
-                size,
-                vec![0.01, 0.0, 0.0, 0.01],
-                vec![0.1],
-                0.01,
-            );
-            assert!(
-                matches!(result, Err(KalmanError::BuilderIncomplete(_))),
-                "ensemble_size {size} was accepted"
-            );
-
-            let result = crate::builders::EnsembleKalmanFilterBuilder::new(SimpleNonlinearSystem)
+        let build = |size: usize| {
+            crate::builders::EnsembleKalmanFilterBuilder::new(SimpleNonlinearSystem)
                 .initial_mean(vec![1.0, 0.5])
                 .initial_spread(vec![0.1, 0.1])
                 .ensemble_size(size)
                 .process_noise(vec![0.01, 0.0, 0.0, 0.01])
                 .measurement_noise(vec![0.1])
                 .dt(0.01)
-                .build();
+                .build()
+        };
+        for size in [0, 1] {
             assert!(
-                matches!(result, Err(KalmanError::BuilderIncomplete(_))),
-                "builder accepted ensemble_size {size}"
+                matches!(build(size), Err(KalmanError::BuilderIncomplete(_))),
+                "ensemble_size {size} was accepted"
             );
         }
 
         // Two members is the smallest valid ensemble.
-        assert!(EnsembleKalmanFilter::new(
-            SimpleNonlinearSystem,
-            vec![1.0, 0.5],
-            vec![0.1, 0.1],
-            2,
-            vec![0.01, 0.0, 0.0, 0.01],
-            vec![0.1],
-            0.01,
-        )
-        .is_ok());
+        assert!(build(2).is_ok());
     }
 }
