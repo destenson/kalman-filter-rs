@@ -8,9 +8,7 @@
 use crate::prelude::*;
 
 use crate::linalg::all_finite;
-use crate::logging::{
-    check_numerical_stability, format_matrix, format_state, log_filter_dimensions, state_norm,
-};
+use crate::logging::{format_state, log_filter_dimensions, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use num_traits::{One, Zero};
 use rand::distributions::Distribution;

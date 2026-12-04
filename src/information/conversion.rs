@@ -5,7 +5,6 @@ use crate::prelude::*;
 use crate::filter::KalmanFilter;
 use crate::information::{InformationFilter, InformationForm, InformationState};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use num_traits::Zero;
 
 /// Convert Kalman Filter to Information Filter
 pub fn kalman_to_information<T: KalmanScalar>(

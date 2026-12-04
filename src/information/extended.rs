@@ -5,10 +5,9 @@ use crate::prelude::*;
 use crate::kernels::spd_inverse;
 use crate::linalg::{axpy, dot_from};
 
-use crate::filter::KalmanFilter;
 use crate::information::{InformationForm, InformationState};
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use num_traits::{One, Zero};
+use num_traits::Zero;
 
 /// Extended Information Filter for nonlinear state estimation
 pub struct ExtendedInformationFilter<T, S>

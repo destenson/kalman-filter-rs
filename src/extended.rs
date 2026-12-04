@@ -59,15 +59,13 @@
 
 use crate::prelude::*;
 
-use crate::filter::KalmanFilter;
 use crate::kernels::{linear_update_vec, propagate_covariance};
-use crate::linalg::{all_finite, axpy, dot_from};
+use crate::linalg::all_finite;
 use crate::logging::{
-    check_numerical_stability, format_innovation, format_matrix, format_state,
-    log_filter_dimensions, state_norm,
+    format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
-use num_traits::{One, Zero};
+use num_traits::Zero;
 
 /// Extended Kalman Filter for nonlinear state estimation
 pub struct ExtendedKalmanFilter<T, S>

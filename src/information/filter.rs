@@ -6,15 +6,10 @@ use crate::prelude::*;
 use crate::kernels::spd_inverse;
 use crate::linalg::{axpy, dot_from};
 
-use crate::filter::KalmanFilter;
-use crate::information::{InformationForm, InformationMatrix, InformationVector};
-use crate::logging::{
-    check_numerical_stability, format_matrix, format_state, log_filter_dimensions,
-    matrix_condition_estimate, state_norm,
-};
+use crate::information::InformationForm;
+use crate::logging::{format_state, log_filter_dimensions, matrix_condition_estimate, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use approx::assert_relative_eq;
-use num_traits::{One, Zero};
+use num_traits::Zero;
 
 /// Information state representation
 #[derive(Clone, Debug)]
@@ -517,6 +512,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use approx::assert_relative_eq;
 
     #[test]
     fn test_information_state_conversion() {

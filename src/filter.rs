@@ -6,16 +6,11 @@ use crate::prelude::*;
 use crate::kernels::{
     innovation, linear_update, linear_update_vec, mat_vec, propagate_covariance, UpdateScratch,
 };
-use crate::linalg::{
-    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, is_psd, mirror_upper,
-    psd_to_working_precision, rel_tol, CholeskyError,
-};
+use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
-    check_numerical_stability, format_innovation, format_matrix, format_state,
-    log_filter_dimensions, state_norm,
+    format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use crate::validation::{regularize_matrix, validate_covariance, validate_measurement_noise};
 use num_traits::{One, Zero};
 
 #[cfg(feature = "nalgebra")]

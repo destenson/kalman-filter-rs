@@ -3,8 +3,6 @@
 //! This module provides builder patterns for all filter types, enabling
 //! type-safe construction with validation deferred to the build phase.
 
-use crate::prelude::*;
-
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 mod ensemble;
 mod extended;

@@ -43,8 +43,7 @@ pub use filter::{InformationFilter, InformationState};
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub use sparse::SparseInformationFilter;
 
-use crate::types::{KalmanError, KalmanResult, KalmanScalar};
-use num_traits::{One, Zero};
+use crate::types::{KalmanResult, KalmanScalar};
 
 /// Information matrix type (Y = P^-1)
 pub type InformationMatrix<T> = Vec<T>;

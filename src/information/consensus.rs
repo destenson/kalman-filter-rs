@@ -3,7 +3,7 @@
 use crate::prelude::*;
 
 use crate::information::InformationState;
-use crate::types::{KalmanError, KalmanResult, KalmanScalar};
+use crate::types::{KalmanResult, KalmanScalar};
 use num_traits::Zero;
 use std::collections::HashMap;
 

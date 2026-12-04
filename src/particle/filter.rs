@@ -10,10 +10,9 @@ use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::{One, Zero};
-use rand::distributions::{Distribution, Uniform};
+use rand::distributions::Distribution;
 use rand::{thread_rng, Rng};
 use rand_distr::Normal;
-use std::f64::consts::PI;
 
 /// A single particle representing a state hypothesis
 #[derive(Debug, Clone)]
