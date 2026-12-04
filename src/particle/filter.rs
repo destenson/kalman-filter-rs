@@ -108,6 +108,13 @@ where
             num_particles
         );
 
+        // Resampling and the weight normalisation need at least one particle.
+        if num_particles == 0 {
+            return Err(KalmanError::BuilderIncomplete(
+                "num_particles (must be at least 1, got 0)".to_string(),
+            ));
+        }
+
         // Validate dimensions
         if initial_mean.len() != state_dim {
             return Err(KalmanError::DimensionMismatch {
@@ -694,5 +701,27 @@ mod tests {
                 assert!((particle.weight - expected_weight).abs() < 1e-10);
             }
         }
+    }
+
+    #[test]
+    fn test_zero_particles_is_rejected() {
+        let result =
+            ParticleFilter::<f64>::new(1, 0, vec![0.0], vec![1.0], vec![0.1], vec![0.1], 0.1);
+        assert!(matches!(result, Err(KalmanError::BuilderIncomplete(_))));
+
+        let result = crate::builders::ParticleFilterBuilder::<f64>::new(1, 0)
+            .initial_mean(vec![0.0])
+            .initial_std(vec![1.0])
+            .process_noise_std(vec![0.1])
+            .measurement_noise_std(vec![0.1])
+            .dt(0.1)
+            .build();
+        assert!(matches!(result, Err(KalmanError::BuilderIncomplete(_))));
+
+        // One particle is the smallest valid filter.
+        assert!(
+            ParticleFilter::<f64>::new(1, 1, vec![0.0], vec![1.0], vec![0.1], vec![0.1], 0.1)
+                .is_ok()
+        );
     }
 }

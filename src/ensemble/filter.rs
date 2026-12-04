@@ -160,6 +160,14 @@ where
             ensemble_size
         );
 
+        // The ensemble covariance divides by ensemble_size - 1, so it needs at
+        // least two members.
+        if ensemble_size < 2 {
+            return Err(KalmanError::BuilderIncomplete(format!(
+                "ensemble_size (must be at least 2, got {ensemble_size})"
+            )));
+        }
+
         // Validate dimensions
         if initial_mean.len() != n {
             return Err(KalmanError::DimensionMismatch {
@@ -578,5 +586,49 @@ mod tests {
 
         assert_eq!(enkf.ensemble_size, 100);
         assert_eq!(enkf.ensemble.len(), 2 * 100); // state_dim * ensemble_size
+    }
+
+    #[test]
+    fn test_ensemble_smaller_than_two_is_rejected() {
+        for size in [0, 1] {
+            let result = EnsembleKalmanFilter::new(
+                SimpleNonlinearSystem,
+                vec![1.0, 0.5],
+                vec![0.1, 0.1],
+                size,
+                vec![0.01, 0.0, 0.0, 0.01],
+                vec![0.1],
+                0.01,
+            );
+            assert!(
+                matches!(result, Err(KalmanError::BuilderIncomplete(_))),
+                "ensemble_size {size} was accepted"
+            );
+
+            let result = crate::builders::EnsembleKalmanFilterBuilder::new(SimpleNonlinearSystem)
+                .initial_mean(vec![1.0, 0.5])
+                .initial_spread(vec![0.1, 0.1])
+                .ensemble_size(size)
+                .process_noise(vec![0.01, 0.0, 0.0, 0.01])
+                .measurement_noise(vec![0.1])
+                .dt(0.01)
+                .build();
+            assert!(
+                matches!(result, Err(KalmanError::BuilderIncomplete(_))),
+                "builder accepted ensemble_size {size}"
+            );
+        }
+
+        // Two members is the smallest valid ensemble.
+        assert!(EnsembleKalmanFilter::new(
+            SimpleNonlinearSystem,
+            vec![1.0, 0.5],
+            vec![0.1, 0.1],
+            2,
+            vec![0.01, 0.0, 0.0, 0.01],
+            vec![0.1],
+            0.01,
+        )
+        .is_ok());
     }
 }
