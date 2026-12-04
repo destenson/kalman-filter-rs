@@ -94,7 +94,8 @@ where
     pub Q: Vec<T>,
     /// Multiplicative inflation factor (> 1.0)
     pub inflation_factor: T,
-    /// Localization radius (0 = no localization)
+    /// Localization radius (0 = no localization): the distance at which the
+    /// Gaspari-Cohn taper used by [`Self::update_localized`] reaches zero.
     pub localization_radius: T,
     /// Control input (optional)
     pub control: Option<Vec<T>>,
@@ -346,6 +347,80 @@ where
 
     /// Update step: assimilate observations using stochastic EnKF
     pub fn update(&mut self, observation: &[T]) -> KalmanResult<()> {
+        self.update_with_tapers(observation, None)
+    }
+
+    /// Update step with covariance localization.
+    ///
+    /// `state_positions` gives the position of each state variable and
+    /// `observation_positions` the position of each observation, on a single
+    /// axis. When `localization_radius` is greater than 0, each
+    /// state-observation and observation-observation covariance estimated
+    /// from the ensemble is multiplied by the Gaspari-Cohn function of the
+    /// distance between the two positions, which is 1 at distance 0 and
+    /// reaches 0 at the radius, so observations do not update state variables
+    /// farther away than the radius. With a radius of 0 this is the same as
+    /// [`Self::update`].
+    ///
+    /// Returns `DimensionMismatch` if the position lists are not the state and
+    /// measurement dimensions, and `BuilderIncomplete` if a position is not
+    /// finite. The ensemble is unchanged when an error is returned.
+    pub fn update_localized(
+        &mut self,
+        observation: &[T],
+        state_positions: &[T],
+        observation_positions: &[T],
+    ) -> KalmanResult<()> {
+        if state_positions.len() != self.state_dim {
+            return Err(KalmanError::DimensionMismatch {
+                expected: (self.state_dim, 1),
+                actual: (state_positions.len(), 1),
+            });
+        }
+        if observation_positions.len() != self.measurement_dim {
+            return Err(KalmanError::DimensionMismatch {
+                expected: (self.measurement_dim, 1),
+                actual: (observation_positions.len(), 1),
+            });
+        }
+        if !all_finite(state_positions) || !all_finite(observation_positions) {
+            return Err(KalmanError::BuilderIncomplete(
+                "localization positions (every position must be finite)".to_string(),
+            ));
+        }
+        let radius = self.localization_radius;
+        let tapers = if radius > T::zero() && radius.is_finite() {
+            let taper_xh = state_positions
+                .iter()
+                .flat_map(|&x| {
+                    observation_positions
+                        .iter()
+                        .map(move |&z| gaspari_cohn((x - z).abs(), radius))
+                })
+                .collect();
+            let taper_hh = observation_positions
+                .iter()
+                .flat_map(|&a| {
+                    observation_positions
+                        .iter()
+                        .map(move |&b| gaspari_cohn((a - b).abs(), radius))
+                })
+                .collect();
+            Some((taper_xh, taper_hh))
+        } else {
+            None
+        };
+        self.update_with_tapers(observation, tapers)
+    }
+
+    /// The update shared by [`Self::update`] and [`Self::update_localized`].
+    /// `tapers` holds the state-observation (n x m) and observation-observation
+    /// (m x m) localization tapers, or `None` for no localization.
+    fn update_with_tapers(
+        &mut self,
+        observation: &[T],
+        tapers: Option<(Vec<T>, Vec<T>)>,
+    ) -> KalmanResult<()> {
         let n = self.state_dim;
         let m_state = self.ensemble_size;
         let m_obs = self.measurement_dim;
@@ -410,7 +485,13 @@ where
         // P_hh = (1/(m-1)) * (HX)' * (HX)'T + R
 
         let mut P_xh = vec![T::zero(); n * m_obs];
-        let mut P_hh = self.R.clone();
+        // With localization the ensemble part is tapered before R is added,
+        // so P_hh starts at zero; otherwise it starts at R as before.
+        let mut P_hh = if tapers.is_some() {
+            vec![T::zero(); m_obs * m_obs]
+        } else {
+            self.R.clone()
+        };
 
         for i in 0..n {
             for k in 0..m_obs {
@@ -431,6 +512,15 @@ where
                     P_hh[i * m_obs + k] = P_hh[i * m_obs + k]
                         + h_anomaly_i * h_anomaly_k / T::from(m_state - 1).unwrap();
                 }
+            }
+        }
+
+        if let Some((taper_xh, taper_hh)) = &tapers {
+            for (p, &t) in P_xh.iter_mut().zip(taper_xh) {
+                *p = *p * t;
+            }
+            for ((p, &t), &r) in P_hh.iter_mut().zip(taper_hh).zip(&self.R) {
+                *p = *p * t + r;
             }
         }
 
@@ -483,6 +573,23 @@ where
     /// Get ensemble spread
     pub fn spread(&self) -> Vec<T> {
         self.compute_statistics().spread
+    }
+}
+
+/// The Gaspari-Cohn (1999) fifth-order compactly supported correlation
+/// function of `distance`, scaled so that it is 1 at distance 0 and reaches 0
+/// at `radius` (its half-width is `radius / 2`).
+fn gaspari_cohn<T: KalmanScalar>(distance: T, radius: T) -> T {
+    let c = |v: f64| T::from(v).unwrap();
+    let z = distance / (radius * c(0.5));
+    if z <= T::one() {
+        ((((c(-0.25) * z + c(0.5)) * z + c(0.625)) * z - c(5.0 / 3.0)) * z * z) + T::one()
+    } else if z < c(2.0) {
+        ((((c(1.0 / 12.0) * z - c(0.5)) * z + c(0.625)) * z + c(5.0 / 3.0)) * z - c(5.0)) * z
+            + c(4.0)
+            - c(2.0 / 3.0) / z
+    } else {
+        T::zero()
     }
 }
 
@@ -607,5 +714,121 @@ mod tests {
 
         // Two members is the smallest valid ensemble.
         assert!(build(2).is_ok());
+    }
+
+    /// Two-state random walk observing the first state only.
+    struct ObserveFirst;
+
+    impl NonlinearSystem<f64> for ObserveFirst {
+        fn state_transition(&self, state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            state.to_vec()
+        }
+        fn measurement(&self, state: &[f64]) -> Vec<f64> {
+            vec![state[0]]
+        }
+        fn state_jacobian(&self, _state: &[f64], _control: Option<&[f64]>, _dt: f64) -> Vec<f64> {
+            unreachable!("EnKF doesn't need Jacobians")
+        }
+        fn measurement_jacobian(&self, _state: &[f64]) -> Vec<f64> {
+            unreachable!("EnKF doesn't need Jacobians")
+        }
+        fn state_dim(&self) -> usize {
+            2
+        }
+        fn measurement_dim(&self) -> usize {
+            1
+        }
+    }
+
+    /// A 3-member ensemble whose two states are perfectly correlated, with
+    /// R = 0 so the update draws no random observation noise.
+    fn correlated_enkf(radius: f64) -> EnsembleKalmanFilter<f64, ObserveFirst> {
+        let mut enkf = crate::builders::EnsembleKalmanFilterBuilder::new(ObserveFirst)
+            .initial_mean(vec![0.0, 0.0])
+            .initial_spread(vec![1.0, 1.0])
+            .ensemble_size(3)
+            .process_noise(vec![0.0, 0.0, 0.0, 0.0])
+            .measurement_noise(vec![0.0])
+            .dt(1.0)
+            .localization_radius(radius)
+            .build()
+            .unwrap();
+        // Row-major: state i, member j at i * 3 + j.
+        enkf.ensemble = vec![-1.0, 0.0, 1.0, -2.0, 0.0, 2.0];
+        enkf
+    }
+
+    #[test]
+    fn test_gaspari_cohn_shape() {
+        let r = 4.0f64;
+        assert_eq!(gaspari_cohn(0.0, r), 1.0);
+        assert!((gaspari_cohn(r / 2.0, r) - 5.0 / 24.0).abs() < 1e-12);
+        assert!(gaspari_cohn(r, r).abs() < 1e-12);
+        assert_eq!(gaspari_cohn(r * 1.5, r), 0.0);
+        // Decreasing on [0, r].
+        let mut prev = 1.0;
+        for i in 1..=100 {
+            let v = gaspari_cohn(r * f64::from(i) / 100.0, r);
+            assert!(v <= prev && v >= -1e-12, "not decreasing at step {i}");
+            prev = v;
+        }
+    }
+
+    #[test]
+    fn test_update_localized_leaves_states_beyond_the_radius_unchanged() {
+        let mut local = correlated_enkf(5.0);
+        local
+            .update_localized(&[1.0], &[0.0, 10.0], &[0.0])
+            .unwrap();
+        // The second state is 10 away from the observation, beyond the
+        // radius of 5, so it is not updated.
+        assert_eq!(&local.ensemble[3..], &[-2.0, 0.0, 2.0]);
+        // The observed state is pulled to the exact observation.
+        for v in &local.ensemble[..3] {
+            assert!((v - 1.0).abs() < 1e-12, "{v}");
+        }
+
+        // Without localization the correlated second state moves too.
+        let mut global = correlated_enkf(5.0);
+        global.update(&[1.0]).unwrap();
+        assert!(global.ensemble[3..].iter().all(|v| (v - 2.0).abs() < 1e-12));
+    }
+
+    #[test]
+    fn test_update_localized_without_effective_localization_matches_update() {
+        // A radius of 0 turns localization off: identical to update.
+        let mut a = correlated_enkf(0.0);
+        let mut b = correlated_enkf(0.0);
+        a.update_localized(&[1.0], &[0.0, 10.0], &[0.0]).unwrap();
+        b.update(&[1.0]).unwrap();
+        assert_eq!(a.ensemble, b.ensemble);
+
+        // A radius far larger than every distance tapers by almost nothing.
+        let mut a = correlated_enkf(1e9);
+        let mut b = correlated_enkf(1e9);
+        a.update_localized(&[1.0], &[0.0, 10.0], &[0.0]).unwrap();
+        b.update(&[1.0]).unwrap();
+        for (x, y) in a.ensemble.iter().zip(&b.ensemble) {
+            assert!((x - y).abs() < 1e-9, "{x} vs {y}");
+        }
+    }
+
+    #[test]
+    fn test_update_localized_rejects_bad_positions_without_changing_the_ensemble() {
+        let mut enkf = correlated_enkf(5.0);
+        let before = enkf.ensemble.clone();
+        assert!(matches!(
+            enkf.update_localized(&[1.0], &[0.0], &[0.0]),
+            Err(KalmanError::DimensionMismatch { .. })
+        ));
+        assert!(matches!(
+            enkf.update_localized(&[1.0], &[0.0, 1.0], &[]),
+            Err(KalmanError::DimensionMismatch { .. })
+        ));
+        assert!(matches!(
+            enkf.update_localized(&[1.0], &[0.0, f64::NAN], &[0.0]),
+            Err(KalmanError::BuilderIncomplete(_))
+        ));
+        assert_eq!(enkf.ensemble, before);
     }
 }

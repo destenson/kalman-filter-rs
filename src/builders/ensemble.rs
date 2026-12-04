@@ -117,7 +117,8 @@ where
         self
     }
 
-    /// Set the localization radius (0 = no localization)
+    /// Set the localization radius used by
+    /// [`EnsembleKalmanFilter::update_localized`] (0 = no localization)
     pub fn localization_radius(mut self, radius: T) -> Self {
         self.localization_radius = radius;
         self
