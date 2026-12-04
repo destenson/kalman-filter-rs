@@ -86,6 +86,37 @@ impl<T: KalmanScalar> Default for UKFParameters<T> {
     }
 }
 
+/// Reject scaling parameters that make the sigma-point weights infinite or
+/// NaN. With `lambda = alpha^2 (n + kappa) - n`, the weights divide by
+/// `n + lambda = alpha^2 (n + kappa)`, which must be positive, so `alpha` must
+/// be non-zero and `n + kappa` positive. All three parameters must be finite.
+fn validate_ukf_parameters<T: KalmanScalar>(
+    params: &UKFParameters<T>,
+    n: usize,
+) -> KalmanResult<()> {
+    let invalid = |name: &str, requirement: &str, value: T| {
+        Err(KalmanError::BuilderIncomplete(format!(
+            "{name} (must be {requirement}, got {})",
+            KalmanScalar::to_f64(&value)
+        )))
+    };
+    if !params.alpha.is_finite() || params.alpha <= T::zero() {
+        return invalid("alpha", "finite and greater than 0", params.alpha);
+    }
+    if !params.beta.is_finite() {
+        return invalid("beta", "finite", params.beta);
+    }
+    let n_t = T::from(n).unwrap_or_else(T::max_value);
+    if !params.kappa.is_finite() || n_t + params.kappa <= T::zero() {
+        return invalid(
+            "kappa",
+            "finite with state_dim + kappa greater than 0",
+            params.kappa,
+        );
+    }
+    Ok(())
+}
+
 /// Unscented Kalman Filter for nonlinear state estimation
 pub struct UnscentedKalmanFilter<T, S>
 where
@@ -193,6 +224,8 @@ where
                 actual: (measurement_noise.len() / m, m),
             });
         }
+
+        validate_ukf_parameters(&params, n)?;
 
         let augmented_dim = n + n + m; // state + process noise + measurement noise
         let num_sigma_points = 2 * n + 1;
@@ -858,5 +891,44 @@ mod tests {
         assert_eq!(ukf.P[0], before);
         assert_eq!(ukf.x[0], x);
         ukf.predict().unwrap();
+    }
+
+    #[test]
+    fn test_ukf_invalid_parameters_are_rejected() {
+        let build = |alpha: f64, beta: f64, kappa: f64| {
+            crate::builders::UnscentedKalmanFilterBuilder::new(Identity1D)
+                .initial_state(vec![0.0])
+                .initial_covariance(vec![1.0])
+                .process_noise(vec![0.1])
+                .measurement_noise(vec![0.1])
+                .dt(1.0)
+                .alpha(alpha)
+                .beta(beta)
+                .kappa(kappa)
+                .build()
+        };
+        let n = 1.0;
+        for (alpha, beta, kappa) in [
+            (0.0, 2.0, 0.0),           // n + lambda = 0
+            (-1e-3, 2.0, 0.0),         // negative alpha
+            (f64::NAN, 2.0, 0.0),      // non-finite alpha
+            (f64::INFINITY, 2.0, 0.0), // non-finite alpha
+            (1e-3, f64::NAN, 0.0),     // non-finite beta
+            (1e-3, 2.0, -n),           // n + kappa = 0
+            (1e-3, 2.0, -2.0 * n),     // n + kappa < 0
+            (1e-3, 2.0, f64::NAN),     // non-finite kappa
+        ] {
+            assert!(
+                matches!(
+                    build(alpha, beta, kappa),
+                    Err(KalmanError::BuilderIncomplete(_))
+                ),
+                "accepted alpha={alpha}, beta={beta}, kappa={kappa}"
+            );
+        }
+
+        // The defaults and a negative kappa with n + kappa > 0 are valid.
+        assert!(build(1e-3, 2.0, 0.0).is_ok());
+        assert!(build(1.0, 2.0, -0.5).is_ok());
     }
 }
