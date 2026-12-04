@@ -124,21 +124,24 @@ where
             .measurement_noise
             .ok_or_else(|| KalmanError::BuilderIncomplete("measurement_noise".to_string()))?;
 
-        // Validate covariance matrices are symmetric
+        // Validate covariance matrices are symmetric. A matrix of the wrong
+        // length is left to `KalmanFilter::initialize`, which reports it as
+        // `DimensionMismatch`; checking its symmetry here would index past
+        // the end of the slice.
         let n = self.state_dim;
         let m = self.measurement_dim;
 
-        if !is_symmetric(&initial_covariance, n) {
+        if is_square(&initial_covariance, n) && !is_symmetric(&initial_covariance, n) {
             debug!("KalmanFilterBuilder: initial_covariance is not symmetric (size={n}x{n})");
             return Err(KalmanError::InvalidCovariance);
         }
         debug!("Initial covariance matrix validated as symmetric");
-        if !is_symmetric(&process_noise, n) {
+        if is_square(&process_noise, n) && !is_symmetric(&process_noise, n) {
             debug!("KalmanFilterBuilder: process_noise is not symmetric (size={n}x{n})");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
         debug!("Process noise matrix validated as symmetric");
-        if !is_symmetric(&measurement_noise, m) {
+        if is_square(&measurement_noise, m) && !is_symmetric(&measurement_noise, m) {
             debug!("KalmanFilterBuilder: measurement_noise is not symmetric (size={m}x{m})");
             return Err(KalmanError::InvalidNoiseCovariance);
         }
@@ -164,6 +167,11 @@ where
     fn default() -> Self {
         Self::new(1, 1)
     }
+}
+
+/// Whether `matrix` has exactly `size * size` elements.
+fn is_square<T>(matrix: &[T], size: usize) -> bool {
+    size.checked_mul(size) == Some(matrix.len())
 }
 
 fn is_symmetric<T>(matrix: &[T], size: usize) -> bool
@@ -237,6 +245,81 @@ mod tests {
         match result {
             Err(KalmanError::InvalidCovariance) => {}
             _ => panic!("Expected InvalidCovariance error"),
+        }
+    }
+
+    /// Builds a 2-state, 1-measurement filter with one input replaced.
+    fn build_with(
+        x0: Vec<f64>,
+        p0: Vec<f64>,
+        f: Vec<f64>,
+        q: Vec<f64>,
+        h: Vec<f64>,
+        r: Vec<f64>,
+    ) -> KalmanResult<KalmanFilter<f64>> {
+        KalmanFilterBuilder::<f64>::new(2, 1)
+            .initial_state(x0)
+            .initial_covariance(p0)
+            .transition_matrix(f)
+            .process_noise(q)
+            .observation_matrix(h)
+            .measurement_noise(r)
+            .build()
+    }
+
+    #[test]
+    fn test_builder_wrong_lengths_return_dimension_mismatch() {
+        let x0 = || vec![0.0, 0.0];
+        let p0 = || vec![1.0, 0.0, 0.0, 1.0];
+        let f = || vec![1.0, 1.0, 0.0, 1.0];
+        let q = || vec![0.01, 0.0, 0.0, 0.01];
+        let h = || vec![1.0, 0.0];
+        let r = || vec![0.1];
+
+        let cases: [(&str, KalmanResult<KalmanFilter<f64>>); 9] = [
+            (
+                "short initial_state",
+                build_with(vec![0.0], p0(), f(), q(), h(), r()),
+            ),
+            (
+                "short initial_covariance",
+                build_with(x0(), vec![1.0], f(), q(), h(), r()),
+            ),
+            (
+                "long initial_covariance",
+                build_with(x0(), vec![1.0, 0.0, 0.0, 1.0, 0.0], f(), q(), h(), r()),
+            ),
+            (
+                "short transition_matrix",
+                build_with(x0(), p0(), vec![1.0], q(), h(), r()),
+            ),
+            (
+                "short process_noise",
+                build_with(x0(), p0(), f(), vec![0.01], h(), r()),
+            ),
+            (
+                "short observation_matrix",
+                build_with(x0(), p0(), f(), q(), vec![1.0], r()),
+            ),
+            (
+                "long observation_matrix",
+                build_with(x0(), p0(), f(), q(), vec![1.0, 0.0, 0.0], r()),
+            ),
+            (
+                "empty measurement_noise",
+                build_with(x0(), p0(), f(), q(), h(), vec![]),
+            ),
+            (
+                "long measurement_noise",
+                build_with(x0(), p0(), f(), q(), h(), vec![0.1, 0.0, 0.0, 0.1]),
+            ),
+        ];
+        for (what, result) in cases {
+            assert!(
+                matches!(result, Err(KalmanError::DimensionMismatch { .. })),
+                "{what}: expected DimensionMismatch, got {:?}",
+                result.map(|_| ())
+            );
         }
     }
 }
