@@ -1,6 +1,7 @@
 // Property-based testing with QuickCheck for Kalman filter invariants
 mod common;
 use common::linear::LinearKalmanFilter as KalmanFilter;
+use kalman_filters::InformationFilterBuilder;
 use quickcheck::{Arbitrary, Gen};
 use quickcheck_macros::quickcheck;
 
@@ -9,6 +10,13 @@ use quickcheck_macros::quickcheck;
 /// overflowing models instead of the "reasonable" ones they describe (DES-69).
 fn unit(g: &mut Gen) -> f64 {
     f64::from(u32::arbitrary(g)) / f64::from(u32::MAX)
+}
+
+/// The leading `n x n` block of a row-major `size x size` matrix.
+fn leading_block(data: &[f64], size: usize, n: usize) -> Vec<f64> {
+    (0..n)
+        .flat_map(|i| data[i * size..i * size + n].iter().copied())
+        .collect()
 }
 
 // Custom type for generating valid covariance matrices
@@ -211,24 +219,57 @@ fn prop_dimension_preservation(n: u8, m: u8) -> bool {
     kf.state().len() == initial_x_len && kf.covariance().len() == initial_p_len
 }
 
-// Property: KF and IF equivalence for random inputs
+// Property: the information filter is an exact reformulation of the Kalman
+// filter, so one predict/update cycle from the same prior gives the same state
+// and covariance.
 #[quickcheck]
 fn prop_kf_if_equivalence(
     initial_p: PositiveDefiniteMatrix,
     dynamics: StableDynamicsMatrix,
-    _measurement: f64,
+    measurement: i16,
 ) -> bool {
     let n = initial_p.size.min(dynamics.size).min(2); // Keep small for IF stability
-    if n < 1 {
-        return true;
-    }
+    let z = f64::from(measurement) / 100.0;
 
-    // The removed KalmanFilter was configured here but never used; nothing to port.
-    // TODO: Fix InformationFilter API to allow setting state in covariance form
-    // Setup IF - need to invert P to get Y
-    // For simplicity, skip this test if P is not invertible
-    // The InformationFilter has a different API that requires Y and y directly
-    true // Skip this test for now as InformationFilter API has changed
+    let x0 = vec![0.5; n];
+    // A leading principal block of a positive definite matrix is positive
+    // definite, so p0 is a valid covariance for both filters.
+    let p0 = leading_block(&initial_p.data, initial_p.size, n);
+    let f = leading_block(&dynamics.data, dynamics.size, n);
+    let mut h = vec![0.0; n];
+    h[0] = 1.0; // Observe the first state
+    let mut q = vec![0.0; n * n];
+    for i in 0..n {
+        q[i * n + i] = 0.01;
+    }
+    let r = vec![1.0];
+
+    let mut kf = KalmanFilter::<f64>::try_new(n, 1, &x0, &p0, &f, &q, &h, &r)
+        .expect("generated model is valid for the Kalman filter");
+    let mut inf = InformationFilterBuilder::from_state_covariance(x0, p0, 1)
+        .expect("generated covariance is positive definite")
+        .state_transition_matrix(f)
+        .process_noise(q)
+        .observation_matrix(h)
+        .measurement_noise(r)
+        .build()
+        .expect("generated model is valid for the information filter");
+
+    kf.predict().expect("KF predict");
+    kf.update(&[z]).expect("KF update");
+    inf.predict().expect("IF predict");
+    inf.update(&[z]).expect("IF update");
+
+    let if_x = inf.get_state().expect("IF state");
+    let if_p = inf.get_covariance().expect("IF covariance");
+
+    let close = |a: f64, b: f64| (a - b).abs() <= 1e-6 * (1.0 + a.abs().max(b.abs()));
+    kf.state().iter().zip(&if_x).all(|(&a, &b)| close(a, b))
+        && kf
+            .covariance()
+            .iter()
+            .zip(&if_p)
+            .all(|(&a, &b)| close(a, b))
 }
 
 #[cfg(test)]
