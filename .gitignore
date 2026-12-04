@@ -3,3 +3,5 @@
 **/*.rs.bk
 **/*.local.*
 
+/tarpaulin-report.html
+/.cargo/
