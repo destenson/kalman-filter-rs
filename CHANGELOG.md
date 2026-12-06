@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.1.2]
+
+A patch release with no API changes: the adskalman comparison benchmark builds again, `AverageConsensus` logs an error it used to drop silently, and CI builds the benchmarks and the API docs.
+
+### Fixed
+
+- The adskalman comparison benchmark (`cargo bench --features adskalman`) did not compile against adskalman 0.17. It now runs adskalman's filter on the same model as the crate's `KalmanFilter`, carrying the estimate from one step to the next.
+- `AverageConsensus::get_consensus` logs the error at error level when the averaged information state cannot be built. It used to return `None` with no trace of why. It still returns `None`.
+
+### Documentation and packaging
+
+- CI builds the benchmarks with default features and with every std-side feature, on stable and on 1.87, and runs clippy on every target, benchmarks included, with every std-side feature.
+- CI builds the API docs with default features, with every std-side feature, and for `thumbv7em-none-eabihf` without `std`, and fails on rustdoc warnings.
+- `nalgebra` is a dev-dependency, used by the adskalman benchmark. It does not change the crate's dependencies.
+
 ## [1.1.1]
 
 Two methods are added for settings the filters stored but never used, and some inputs that used to panic or produce NaN are now rejected with an error. See **Changed behaviour**.
