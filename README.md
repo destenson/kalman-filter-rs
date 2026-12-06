@@ -177,7 +177,7 @@ These need `std`, and turn it on when enabled:
 | `prometheus-metrics` | `prometheus-client` needs `std`, and the metrics use `std` timers and statics |
 | `tracing-subscriber` | `tracing-subscriber` needs `std` |
 
-The `opencv` feature also needs Rust 1.88 or newer, because the `opencv` crate does; every other build needs Rust 1.87.
+The `opencv` feature works with any `opencv` crate from 0.88.4 to 0.102, and uses the one your application already depends on. opencv 0.99 and newer need Rust 1.88; with Rust 1.87, depend on `opencv` 0.98 or older.
 
 The particle and ensemble filters (they draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
 

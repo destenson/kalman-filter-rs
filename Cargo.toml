@@ -45,7 +45,11 @@ matrixmultiply = { version = "0.3.9", default-features = false }
 rand = { version = "0.8", default-features = false }
 rand_distr = { version = "0.4", default-features = false }
 nalgebra = { version = "0.34.1", optional = true, default-features = false, features = ["macros", "alloc"] }
-opencv = { version = "0.102.0", optional = true }
+# A range rather than one version, so an application that already depends on
+# opencv shares its copy (and its `Mat` type) with this crate. 0.88.4 is the
+# oldest release whose bindings build with current libclang and that the
+# code here has been tested against; 0.102 is the newest tested.
+opencv = { version = ">=0.88.4, <0.103", optional = true }
 rayon = { version = "1.7", optional = true }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
 adskalman = { version = "0.17.0", optional = true, default-features = false }

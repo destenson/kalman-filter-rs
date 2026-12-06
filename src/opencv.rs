@@ -15,9 +15,17 @@ use ::opencv::{Error, Result};
 /// Copies a row-major `rows × cols` slice into a new owned `Mat` whose
 /// element type matches `T` (`CV_32F` for `f32`, `CV_64F` for `f64`).
 pub fn mat_from_slice<T: DataType>(rows: usize, cols: usize, data: &[T]) -> Result<Mat> {
+    if rows.checked_mul(cols) != Some(data.len()) {
+        return Err(bad_arg(&format!(
+            "{rows}x{cols} Mat needs {} elements, got {}",
+            rows.saturating_mul(cols),
+            data.len()
+        )));
+    }
     let rows = i32::try_from(rows).map_err(|_| bad_arg("rows does not fit in i32"))?;
-    let cols = i32::try_from(cols).map_err(|_| bad_arg("cols does not fit in i32"))?;
-    Mat::new_rows_cols_with_data(rows, cols, data)?.try_clone()
+    // from_slice + reshape is used instead of new_rows_cols_with_data because
+    // its signature is the same across the whole supported opencv range.
+    Mat::from_slice(data)?.reshape(1, rows)?.try_clone()
 }
 
 /// Copies a two-dimensional `Mat` into `(rows, cols, row-major data)`.
@@ -80,6 +88,11 @@ mod tests {
         let mat = mat_from_slice(2, 3, &data).unwrap();
         assert_eq!((mat.rows(), mat.cols(), mat.typ()), (2, 3, CV_64F));
         assert_eq!(mat_to_vec::<f64>(&mat).unwrap(), (2, 3, data.to_vec()));
+    }
+
+    #[test]
+    fn mat_from_slice_rejects_wrong_length() {
+        assert!(mat_from_slice(2, 2, &[1.0_f64, 2.0, 3.0]).is_err());
     }
 
     #[test]

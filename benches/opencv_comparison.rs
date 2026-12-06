@@ -6,9 +6,10 @@
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use kalman_filters::filter::KalmanFilter;
+use kalman_filters::opencv::mat_from_slice;
 use kalman_filters::{KalmanFilterBuilder, UpdateOptions};
 use opencv::core::{Mat, CV_64F};
-use opencv::prelude::{KalmanFilterTrait, KalmanFilterTraitConst, MatTraitConst, MatTraitConstManual};
+use opencv::prelude::*;
 use opencv::video;
 use std::hint::black_box;
 
@@ -71,10 +72,7 @@ fn ours(model: &Model, options: UpdateOptions) -> KalmanFilter<f64> {
 }
 
 fn mat(rows: usize, cols: usize, data: &[f64]) -> Mat {
-    Mat::new_rows_cols_with_data(rows as i32, cols as i32, data)
-        .unwrap()
-        .try_clone()
-        .unwrap()
+    mat_from_slice(rows, cols, data).unwrap()
 }
 
 fn opencv_filter(model: &Model) -> video::KalmanFilter {
