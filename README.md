@@ -168,6 +168,20 @@ These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFil
 kalman_filters = { version = "1.1", default-features = false, features = ["libm", "log", "nalgebra"] }
 ```
 
+#### Microcontrollers
+
+CI builds the `no_std` configuration, with `libm` alone, with each `no_std` feature on its own and with all of them together, on stable and on Rust 1.87, for these targets:
+
+| Target | Example boards |
+|--------|----------------|
+| `thumbv7em-none-eabihf` | Cortex-M4F / M7: Arduino Nano 33 BLE, Arduino Portenta H7, STM32F4 |
+| `thumbv6m-none-eabi` | Cortex-M0+: Arduino Zero, Arduino Nano RP2040 Connect, Raspberry Pi Pico |
+| `riscv32imc-unknown-none-elf` | ESP32-C3 |
+| `riscv32imac-unknown-none-elf` | ESP32-C6, ESP32-H2 |
+| `wasm32-unknown-unknown` | Bare WebAssembly |
+
+CI only builds for these targets; nothing is run on hardware. Your firmware has to provide the global allocator, for example `embedded-alloc` on Cortex-M or `esp-alloc` on ESP32. 8-bit AVR boards such as the Arduino Uno, Nano and Mega are not supported: they have 2 to 8 KB of RAM, and the filters allocate on the heap.
+
 These need `std`, and turn it on when enabled:
 
 | Feature | Why it needs `std` |

@@ -70,7 +70,7 @@ jobs:
     - name: Build benches with every std-side feature
       run: cargo build --verbose --benches --features "$STD_FEATURES"
 
-  # Build for a bare-metal target and for bare WebAssembly with `libm` alone,
+  # Build for bare-metal targets and for bare WebAssembly with `libm` alone,
   # with each no_std feature on its own, and with all of them together.
   no-std:
     name: no_std ${{ matrix.target }} (${{ matrix.toolchain }})
@@ -79,7 +79,10 @@ jobs:
       fail-fast: false
       matrix:
         toolchain: [ "stable", "1.87" ]
-        target: [ "thumbv7em-none-eabihf", "wasm32-unknown-unknown" ]
+        # thumbv7em: Cortex-M4F/M7 (Arduino Nano 33 BLE, Portenta H7).
+        # thumbv6m: Cortex-M0+ (Arduino Zero, Raspberry Pi Pico).
+        # riscv32imc: ESP32-C3. riscv32imac: ESP32-C6, ESP32-H2.
+        target: [ "thumbv7em-none-eabihf", "thumbv6m-none-eabi", "riscv32imc-unknown-none-elf", "riscv32imac-unknown-none-elf", "wasm32-unknown-unknown" ]
     env:
       RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
