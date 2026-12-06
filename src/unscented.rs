@@ -346,6 +346,38 @@ where
         Ok((offsets, points))
     }
 
+    /// [`predict`](Self::predict) with the time step `dt` for this call
+    /// only: the stored [`dt`](Self::dt) is unchanged, and later calls to
+    /// `predict` use it. The process noise `Q` is used as stored;
+    /// when it depends on the time step, set `Q` before the call.
+    ///
+    /// Returns [`KalmanError::InvalidParameter`] and leaves the filter
+    /// unchanged when `dt` is not finite or not greater than zero. To step
+    /// with such a `dt` anyway, set the `dt` field and call `predict`, which
+    /// does not check it.
+    pub fn predict_dt(&mut self, dt: T) -> KalmanResult<()> {
+        crate::validation::validate_dt(dt)?;
+        let stored = core::mem::replace(&mut self.dt, dt);
+        let result = self.predict();
+        self.dt = stored;
+        result
+    }
+
+    /// Parallel version of [`Self::predict_dt`]: [`Self::predict_par`] with the time
+    /// step `dt` for this call only.
+    #[cfg(feature = "parallel")]
+    pub fn predict_dt_par(&mut self, dt: T) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        crate::validation::validate_dt(dt)?;
+        let stored = core::mem::replace(&mut self.dt, dt);
+        let result = self.predict_par();
+        self.dt = stored;
+        result
+    }
+
     /// Predict step: propagate state and covariance using sigma points
     pub fn predict(&mut self) -> KalmanResult<()> {
         self.predict_with(|f, points, n, num| {

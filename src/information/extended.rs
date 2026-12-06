@@ -103,6 +103,23 @@ where
         self.control = Some(control);
     }
 
+    /// [`predict`](Self::predict) with the time step `dt` for this call
+    /// only: the stored [`dt`](Self::dt) is unchanged, and later calls to
+    /// `predict` use it. The process noise `Q` is used as stored;
+    /// when it depends on the time step, set `Q` before the call.
+    ///
+    /// Returns [`KalmanError::InvalidParameter`] and leaves the filter
+    /// unchanged when `dt` is not finite or not greater than zero. To step
+    /// with such a `dt` anyway, set the `dt` field and call `predict`, which
+    /// does not check it.
+    pub fn predict_dt(&mut self, dt: T) -> KalmanResult<()> {
+        crate::validation::validate_dt(dt)?;
+        let stored = core::mem::replace(&mut self.dt, dt);
+        let result = self.predict();
+        self.dt = stored;
+        result
+    }
+
     /// Nonlinear predict step in information form
     pub fn predict(&mut self) -> KalmanResult<()> {
         let n = self.state_dim;

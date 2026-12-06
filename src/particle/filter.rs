@@ -225,6 +225,45 @@ where
         self.resampling_strategy = strategy;
     }
 
+    /// [`predict`](Self::predict) with the time step `dt` for this call
+    /// only: the stored [`dt`](Self::dt) is unchanged, and later calls to
+    /// `predict` use it. `motion_model` receives `dt`. The process
+    /// noise is used as stored; when it depends on the time step, set it
+    /// before the call.
+    ///
+    /// Returns [`KalmanError::InvalidParameter`] and leaves the filter
+    /// unchanged when `dt` is not finite or not greater than zero. To step
+    /// with such a `dt` anyway, set the `dt` field and call `predict`, which
+    /// does not check it.
+    ///
+    /// Like `predict`, a step that would produce a non-finite particle is
+    /// skipped and logged as an error, and this still returns `Ok`.
+    pub fn predict_dt<F>(&mut self, motion_model: F, dt: T) -> KalmanResult<()>
+    where
+        F: Fn(&[T], T) -> Vec<T>,
+    {
+        crate::validation::validate_dt(dt)?;
+        let stored = core::mem::replace(&mut self.dt, dt);
+        self.predict(motion_model);
+        self.dt = stored;
+        Ok(())
+    }
+
+    /// Parallel version of [`Self::predict_dt`]: [`Self::predict_par`] with the time
+    /// step `dt` for this call only.
+    #[cfg(feature = "parallel")]
+    pub fn predict_dt_par<F>(&mut self, motion_model: F, dt: T) -> KalmanResult<()>
+    where
+        F: Fn(&[T], T) -> Vec<T> + Sync,
+        T: Send + Sync,
+    {
+        crate::validation::validate_dt(dt)?;
+        let stored = core::mem::replace(&mut self.dt, dt);
+        self.predict_par(motion_model);
+        self.dt = stored;
+        Ok(())
+    }
+
     /// Predict step: propagate particles through motion model
     pub fn predict<F>(&mut self, motion_model: F)
     where

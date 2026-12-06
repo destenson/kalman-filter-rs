@@ -115,6 +115,18 @@ pub fn estimate_condition_number<T: KalmanScalar>(matrix: &[T], n: usize) -> T {
     }
 }
 
+/// Check a per-call time step: it must be finite and greater than zero.
+pub(crate) fn validate_dt<T: KalmanScalar>(dt: T) -> KalmanResult<()> {
+    if dt.is_finite() && dt > T::zero() {
+        Ok(())
+    } else {
+        Err(KalmanError::InvalidParameter(format!(
+            "dt must be finite and greater than zero, got {}",
+            KalmanScalar::to_f64(&dt)
+        )))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

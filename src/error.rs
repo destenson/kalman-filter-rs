@@ -27,6 +27,9 @@ pub enum KalmanError {
     JacobianComputation(String),
     /// Filter divergence detected
     FilterDivergence(String),
+    /// An argument is out of its allowed range, such as a time step that is
+    /// not finite and greater than zero
+    InvalidParameter(String),
 }
 
 impl fmt::Display for KalmanError {
@@ -55,6 +58,7 @@ impl fmt::Display for KalmanError {
             KalmanError::FilterDivergence(msg) => {
                 write!(f, "Filter divergence detected: {}", msg)
             }
+            KalmanError::InvalidParameter(msg) => write!(f, "Invalid parameter: {}", msg),
         }
     }
 }

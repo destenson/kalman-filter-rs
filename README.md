@@ -130,6 +130,12 @@ ekf.predict();
 ekf.update(&[0.09]).unwrap();
 ```
 
+## Time step per call
+
+The nonlinear filters store the time step `dt` they pass to the model. For irregular sampling, `predict_dt(dt)` runs one predict with a different step and leaves the stored `dt` unchanged. It is on `ExtendedKalmanFilter`, `UnscentedKalmanFilter`, `CubatureKalmanFilter` and `ExtendedInformationFilter`, as `predict_dt(motion_model, dt)` on `ParticleFilter`, and as `forecast_dt(dt)` on `EnsembleKalmanFilter`; with the `parallel` feature each one that has a `_par` step also has `predict_dt_par` or `forecast_dt_par`. The process noise is used as stored, so when it depends on the time step, set it before the call. A `dt` that is not finite and greater than zero returns `KalmanError::InvalidParameter` and leaves the filter unchanged.
+
+The linear `KalmanFilter`, `StaticKalmanFilter` and `InformationFilter` have no `predict_dt`: their time step is built into the transition matrix `F` and the process noise `Q`, so change those instead.
+
 ## Update safeguards
 
 `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` choose the safeguards of `update` with `UpdateOptions`. Which preset is the default depends on the `stable-update` feature, which is in the default features:
