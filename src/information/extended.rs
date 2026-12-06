@@ -5,6 +5,7 @@ use crate::prelude::*;
 use crate::kernels::{propagate_covariance, spd_inverse};
 use crate::linalg::{axpy, dot_from};
 
+use crate::information::filter::same_values;
 use crate::information::{InformationForm, InformationState};
 use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use num_traits::Zero;
@@ -33,6 +34,29 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// `R⁻¹` for the `R` it was computed from, kept between updates.
+    workspace: NoiseInverseCache<T>,
+}
+
+/// `R⁻¹` with a copy of the `R` it came from, so an update inverts `R` only
+/// after it changes.
+struct NoiseInverseCache<T> {
+    r: Vec<T>,
+    r_inv: Vec<T>,
+}
+
+impl<T: KalmanScalar> NoiseInverseCache<T> {
+    /// `R⁻¹` for `r` (`m x m`), recomputed only when `r` differs from the
+    /// value it was computed from. Fails, leaving the cache invalid for this
+    /// `r`, when `r` is not invertible.
+    fn inverse(&mut self, r: &[T], m: usize) -> KalmanResult<&[T]> {
+        if !same_values(r, &self.r) {
+            self.r_inv = spd_inverse(r, m, "measurement noise")?;
+            self.r.clear();
+            self.r.extend_from_slice(r);
+        }
+        Ok(&self.r_inv)
+    }
 }
 
 impl<T, S> ExtendedInformationFilter<T, S>
@@ -90,6 +114,10 @@ where
             jacobian_strategy: JacobianStrategy::Analytical,
             control: None,
             dt,
+            workspace: NoiseInverseCache {
+                r: Vec::new(),
+                r_inv: Vec::new(),
+            },
         })
     }
 
@@ -207,8 +235,8 @@ where
         // For EIF, we need to adjust the measurement contribution
         // δy = H^T·R^-1·(z - h(x) + H·x)
 
-        // Compute R^-1
-        let R_inv = spd_inverse(&self.R, m, "measurement noise")?;
+        // R^-1, inverted again only after R changes
+        let R_inv = self.workspace.inverse(&self.R, m)?;
 
         // Compute H·x
         let mut Hx = vec![T::zero(); m];
@@ -428,6 +456,36 @@ mod tests {
         // Check state estimate
         let state = eif.get_state().unwrap();
         assert!(state[0] > 0.08 && state[0] < 0.12); // Should be close to 0.1
+    }
+
+    #[test]
+    fn update_uses_the_current_r_after_it_is_edited() {
+        let new = |Y: Vec<f64>, y: Vec<f64>, r: f64| {
+            ExtendedInformationFilter::new(
+                SimpleNonlinearSystem,
+                Y,
+                y,
+                vec![0.001, 0.0, 0.0, 0.001],
+                vec![r],
+                0.1,
+            )
+            .unwrap()
+        };
+        let (Y0, y0) = (vec![100.0, 0.0, 0.0, 100.0], vec![50.0, 0.0]);
+
+        // Edit R between updates; the second update must use the new value.
+        let mut edited = new(Y0.clone(), y0.clone(), 0.01);
+        edited.update(&[0.3]).unwrap();
+        edited.R = vec![0.5];
+        edited.update(&[0.3]).unwrap();
+
+        let mut fresh = new(Y0, y0, 0.01);
+        fresh.update(&[0.3]).unwrap();
+        let mut fresh = new(fresh.state.Y.clone(), fresh.state.y.clone(), 0.5);
+        fresh.update(&[0.3]).unwrap();
+
+        assert_eq!(edited.state.Y, fresh.state.Y);
+        assert_eq!(edited.state.y, fresh.state.y);
     }
 
     #[test]

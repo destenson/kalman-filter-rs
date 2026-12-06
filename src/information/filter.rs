@@ -209,7 +209,7 @@ impl<T> Default for MeasurementCache<T> {
 /// `true` when `a` and `b` hold the same values, with the same sign of zero,
 /// so values computed from one are exactly those computed from the other. A
 /// NaN never matches.
-fn same_values<T: KalmanScalar>(a: &[T], b: &[T]) -> bool {
+pub(super) fn same_values<T: KalmanScalar>(a: &[T], b: &[T]) -> bool {
     a.len() == b.len()
         && a.iter()
             .zip(b)
