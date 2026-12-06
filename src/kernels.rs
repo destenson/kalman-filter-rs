@@ -9,8 +9,8 @@ use crate::prelude::*;
 
 use crate::linalg::{
     all_finite, axmy, axpy, cholesky_backward_rows, cholesky_in_place, cholesky_solve_rows,
-    dot_from, gemm, mirror_upper, psd_to_working_precision, rel_tol, CholeskyError, Operand,
-    GEMM_MIN_DIM,
+    dot_from, gemm, gemm_min_dim, mirror_upper, psd_to_working_precision, rel_tol, CholeskyError,
+    Operand,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
@@ -38,7 +38,7 @@ pub(crate) fn propagate_covariance<T: KalmanScalar>(
     fp: &mut [T],
     out: &mut [T],
 ) {
-    propagate_covariance_inline(f, p, q, n, fp, out, GEMM_MIN_DIM)
+    propagate_covariance_inline(f, p, q, n, fp, out, gemm_min_dim::<T>())
 }
 
 /// [`propagate_covariance`] forced inline, for callers with compile-time dimensions
@@ -272,7 +272,20 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     new_p: &mut [T],
     opts: UpdateOptions,
 ) -> Result<(), UpdateFailure> {
-    linear_update_inline(x, p, h, r, y, n, m, ws, new_x, new_p, opts, GEMM_MIN_DIM)
+    linear_update_inline(
+        x,
+        p,
+        h,
+        r,
+        y,
+        n,
+        m,
+        ws,
+        new_x,
+        new_p,
+        opts,
+        gemm_min_dim::<T>(),
+    )
 }
 
 /// [`linear_update`] forced inline, for callers with compile-time dimensions

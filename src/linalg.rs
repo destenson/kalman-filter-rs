@@ -30,8 +30,16 @@ pub(crate) fn mirror_upper<T: Copy>(a: &mut [T], n: usize) {
 }
 
 /// Smallest state dimension at which [`gemm`] is used for the `n x n`
-/// products. Below it, matrixmultiply's packing costs more than it saves.
-pub(crate) const GEMM_MIN_DIM: usize = 8;
+/// products of `T`. Below it, matrixmultiply's packing costs more than it
+/// saves; its `f32` kernel works on wider blocks, so `f32` breaks even at a
+/// larger size than `f64`.
+pub(crate) fn gemm_min_dim<T: 'static>() -> usize {
+    if core::any::TypeId::of::<T>() == core::any::TypeId::of::<f32>() {
+        10
+    } else {
+        8
+    }
+}
 
 /// A read-only matrix operand of [`gemm`]: `data[i * rs + j * cs]` is entry
 /// `(i, j)`, so a row-major matrix has `rs = cols, cs = 1` and its transpose
