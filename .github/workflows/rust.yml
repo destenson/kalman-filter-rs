@@ -101,6 +101,44 @@ jobs:
     - name: Build with every no_std feature together
       run: cargo build --verbose --no-default-features --features "libm $NO_STD_FEATURES" --target ${{ matrix.target }}
 
+  # The same no_std builds for the Xtensa ESP32, ESP32-S2 and ESP32-S3. These
+  # targets are not in upstream Rust: espup installs Espressif's Xtensa Rust
+  # toolchain (named `esp`), and `core` and `alloc` are built from source.
+  no-std-xtensa:
+    name: no_std ${{ matrix.target }} (esp)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [ "xtensa-esp32-none-elf", "xtensa-esp32s2-none-elf", "xtensa-esp32s3-none-elf" ]
+    env:
+      # espup queries the GitHub API for the latest Xtensa Rust release.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ESP_BUILD: cargo +esp build --verbose -Zbuild-std=core,alloc --no-default-features --target ${{ matrix.target }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install espup and the Xtensa Rust toolchain
+      run: |
+        curl -sSfL -o "$RUNNER_TEMP/espup" https://github.com/esp-rs/espup/releases/download/v0.19.0/espup-x86_64-unknown-linux-gnu
+        chmod +x "$RUNNER_TEMP/espup"
+        "$RUNNER_TEMP/espup" install --targets esp32,esp32s2,esp32s3 --export-file "$HOME/export-esp.sh"
+    - name: Build with libm alone
+      run: |
+        . "$HOME/export-esp.sh"
+        $ESP_BUILD --features libm
+    - name: Build with libm and each no_std feature on its own
+      run: |
+        . "$HOME/export-esp.sh"
+        for f in $NO_STD_FEATURES; do
+          echo "::group::libm,$f"
+          $ESP_BUILD --features "libm,$f"
+          echo "::endgroup::"
+        done
+    - name: Build with every no_std feature together
+      run: |
+        . "$HOME/export-esp.sh"
+        $ESP_BUILD --features "libm $NO_STD_FEATURES"
+
   # Fail when any file is not formatted with rustfmt.
   fmt:
     runs-on: ubuntu-latest

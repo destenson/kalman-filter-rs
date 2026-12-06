@@ -180,6 +180,19 @@ CI builds the `no_std` configuration, with `libm` alone, with each `no_std` feat
 | `riscv32imac-unknown-none-elf` | ESP32-C6, ESP32-H2 |
 | `wasm32-unknown-unknown` | Bare WebAssembly |
 
+CI also runs the same builds for the Xtensa chips, with Espressif's Xtensa Rust toolchain (installed by [`espup`](https://github.com/esp-rs/espup)) and `-Zbuild-std=core,alloc`:
+
+| Target | Example boards |
+|--------|----------------|
+| `xtensa-esp32-none-elf` | ESP32 |
+| `xtensa-esp32s2-none-elf` | ESP32-S2 |
+| `xtensa-esp32s3-none-elf` | ESP32-S3 |
+
+```sh
+espup install --targets esp32,esp32s2,esp32s3
+cargo +esp build -Zbuild-std=core,alloc --no-default-features --features libm --target xtensa-esp32-none-elf
+```
+
 CI only builds for these targets; nothing is run on hardware. Your firmware has to provide the global allocator, for example `embedded-alloc` on Cortex-M or `esp-alloc` on ESP32. 8-bit AVR boards such as the Arduino Uno, Nano and Mega are not supported: they have 2 to 8 KB of RAM, and the filters allocate on the heap.
 
 These need `std`, and turn it on when enabled:
