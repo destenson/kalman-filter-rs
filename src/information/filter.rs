@@ -341,15 +341,16 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // full matrix inversion, and a singular information matrix is a valid
         // state (no information along some direction), so it never fails the step.
         if log_enabled!(Debug) {
-            match self.state.recover_state() {
-                Ok(posterior_state) => debug!(
+            if let Ok(posterior_state) = self.state.recover_state() {
+                debug!(
                     "Information Filter predict: {} posterior_norm={:.4}",
                     format_state(&posterior_state, "state"),
                     state_norm(&posterior_state)
-                ),
-                Err(_) => debug!(
+                );
+            } else {
+                debug!(
                     "Information Filter predict: posterior state not recoverable (information matrix is singular)"
-                ),
+                );
             }
         }
 
@@ -412,15 +413,16 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // full matrix inversion, and a singular information matrix is a valid
         // state (no information along some direction), so it never fails the step.
         if log_enabled!(Debug) {
-            match self.state.recover_state() {
-                Ok(final_state) => debug!(
+            if let Ok(final_state) = self.state.recover_state() {
+                debug!(
                     "Information Filter update: {} posterior_norm={:.4}",
                     format_state(&final_state, "state"),
                     state_norm(&final_state)
-                ),
-                Err(_) => debug!(
+                );
+            } else {
+                debug!(
                     "Information Filter update: posterior state not recoverable (information matrix is singular)"
-                ),
+                );
             }
         }
 
@@ -444,10 +446,8 @@ impl<T: KalmanScalar> InformationFilter<T> {
 
         let mut total_delta_Y = vec![T::zero(); n * n];
         let mut total_delta_y = vec![T::zero(); n];
-        let mut measurements_len = 0;
 
         for (z, H, R) in &measurements {
-            measurements_len += 1;
             let m = z.len();
 
             // Compute R^-1
@@ -485,15 +485,16 @@ impl<T: KalmanScalar> InformationFilter<T> {
         // full matrix inversion, and a singular information matrix is a valid
         // state (no information along some direction), so it never fails the step.
         if log_enabled!(Debug) {
-            match self.state.recover_state() {
-                Ok(fused_state) => debug!(
+            if let Ok(fused_state) = self.state.recover_state() {
+                debug!(
                     "Information Filter: Fused {} measurements, final {}",
-                    measurements_len,
+                    measurements.len(),
                     format_state(&fused_state, "state")
-                ),
-                Err(_) => debug!(
+                );
+            } else {
+                debug!(
                     "Information Filter: Fused measurements: posterior state not recoverable (information matrix is singular)"
-                ),
+                );
             }
         }
 

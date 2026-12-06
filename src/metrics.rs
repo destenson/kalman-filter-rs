@@ -46,8 +46,6 @@
 //! - `kalman_filter_update_duration_seconds{filter_type}` - Update step duration
 //! - `kalman_filter_matrix_inversion_duration_seconds` - Matrix inversion time
 
-#![cfg(feature = "prometheus-metrics")]
-
 use prometheus_client::encoding::EncodeLabelSet;
 use prometheus_client::metrics::counter::Counter;
 use prometheus_client::metrics::family::Family;
