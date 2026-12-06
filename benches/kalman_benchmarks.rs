@@ -399,24 +399,72 @@ fn bench_vs_adskalman(c: &mut Criterion) {
     group.bench_function("our_kalman_filter", |b| {
         b.iter(|| {
             our_kf.predict();
-            black_box(our_kf.update(black_box(&measurement)).unwrap());
+            our_kf.update(black_box(&measurement)).unwrap();
         });
     });
 
-    // adskalman implementation (if feature enabled)
-    use adskalman::KalmanFilterNoControl;
-    let mut ads_kf = KalmanFilterNoControl::new(
-        nalgebra::SMatrix::<f64, 4, 4>::identity(), // transition
-        nalgebra::SMatrix::<f64, 2, 4>::zeros(),    // observation
-        nalgebra::SMatrix::<f64, 4, 4>::identity(), // process noise
-        nalgebra::SMatrix::<f64, 2, 2>::identity(), // measurement noise
-    );
+    // adskalman with the same model: F = I, H = [I 0], Q = 0.01 I,
+    // R = 0.1 I, starting from x = 0, P = I.
+    use adskalman::{
+        KalmanFilterNoControl, ObservationModel, StateAndCovariance, TransitionModelLinearNoControl,
+    };
+    use nalgebra::{SMatrix, SVector, U2, U4};
+
+    struct Transition {
+        f: SMatrix<f64, 4, 4>,
+        ft: SMatrix<f64, 4, 4>,
+        q: SMatrix<f64, 4, 4>,
+    }
+
+    impl TransitionModelLinearNoControl<f64, U4> for Transition {
+        fn F(&self) -> &SMatrix<f64, 4, 4> {
+            &self.f
+        }
+        fn FT(&self) -> &SMatrix<f64, 4, 4> {
+            &self.ft
+        }
+        fn Q(&self) -> &SMatrix<f64, 4, 4> {
+            &self.q
+        }
+    }
+
+    struct Observation {
+        h: SMatrix<f64, 2, 4>,
+        ht: SMatrix<f64, 4, 2>,
+        r: SMatrix<f64, 2, 2>,
+    }
+
+    impl ObservationModel<f64, U4, U2> for Observation {
+        fn H(&self) -> &SMatrix<f64, 2, 4> {
+            &self.h
+        }
+        fn HT(&self) -> &SMatrix<f64, 4, 2> {
+            &self.ht
+        }
+        fn R(&self) -> &SMatrix<f64, 2, 2> {
+            &self.r
+        }
+    }
+
+    let transition = Transition {
+        f: SMatrix::identity(),
+        ft: SMatrix::identity(),
+        q: SMatrix::identity() * 0.01,
+    };
+    let h = SMatrix::<f64, 2, 4>::identity();
+    let observation = Observation {
+        h,
+        ht: h.transpose(),
+        r: SMatrix::identity() * 0.1,
+    };
+    let ads_kf = KalmanFilterNoControl::new(&transition, &observation);
+    let obs = SVector::<f64, 2>::new(1.0, 1.0);
+    let mut estimate = StateAndCovariance::new(SVector::<f64, 4>::zeros(), SMatrix::identity());
 
     group.bench_function("adskalman_reference", |b| {
         b.iter(|| {
-            let prediction = ads_kf.predict();
-            let obs = nalgebra::SVector::<f64, 2>::new(1.0, 1.0);
-            black_box(prediction.update(&obs));
+            estimate = ads_kf.step(&estimate, black_box(&obs)).unwrap();
+            black_box(&estimate);
         });
     });
 
