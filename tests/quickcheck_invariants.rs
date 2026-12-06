@@ -7,7 +7,7 @@ use quickcheck_macros::quickcheck;
 
 /// A uniform value in [0, 1]. `f64::arbitrary` draws from the whole f64 range
 /// (including values near f64::MAX), which made the generators below produce
-/// overflowing models instead of the "reasonable" ones they describe (DES-69).
+/// overflowing models instead of the "reasonable" ones they describe.
 fn unit(g: &mut Gen) -> f64 {
     f64::from(u32::arbitrary(g)) / f64::from(u32::MAX)
 }

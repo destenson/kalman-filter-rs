@@ -1,7 +1,6 @@
 # Long-term goals
 
 These are directions for the crate, not commitments for any release.
-Day-to-day work is tracked in Linear.
 
 ## Numerical robustness
 - Joseph-form covariance update as an option for the linear filters

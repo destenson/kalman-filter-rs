@@ -120,7 +120,7 @@ impl NonlinearSystem<f64> for Shift {
     }
 }
 
-/// DES-170: inflation widens the spread around the forecast mean and does
+/// Inflation widens the spread around the forecast mean and does
 /// not move the mean.
 #[test]
 fn enkf_inflation_keeps_the_forecast_mean() {
@@ -191,7 +191,7 @@ impl NonlinearSystem<f64> for Huge {
 /// Inflation's mean must not overflow for large finite members, or the
 /// whole forecast would be skipped as non-finite.
 #[test]
-#[ignore = "DES-173: the inflation mean sums members before dividing and overflows for huge finite values"]
+#[ignore = "known bug: the inflation mean sums members before dividing and overflows for huge finite values"]
 fn enkf_inflation_handles_large_finite_members() {
     let mut enkf =
         EnsembleKalmanFilter::new(Huge, vec![0.0], vec![1.0], 8, vec![0.1], vec![0.1], 1.0)
