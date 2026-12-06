@@ -116,7 +116,7 @@ pub use information::filter::InformationFilter;
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
 pub use scented::CubatureKalmanFilter;
-pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem};
+pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions};
 pub use unscented::{UKFParameters, UnscentedKalmanFilter};
 
 #[cfg(feature = "nalgebra")]

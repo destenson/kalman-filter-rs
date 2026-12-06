@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `UpdateOptions` and `update_with` on `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter`, to choose the numerical safeguards of an update. The default, which `update` uses, is unchanged: the Joseph-form covariance update and a check that the new covariance is PSD to working precision. `UpdateOptions::fast()` uses `P = P - K(HP)` (kept exactly symmetric) and skips the PSD check. It is faster, but on ill-conditioned models the covariance can become indefinite without an error. Non-finite results are still rejected. The default is planned to become `fast()` in a future major release.
+
 ## [1.1.2]
 
 A patch release with no API changes: the adskalman comparison benchmark builds again, `AverageConsensus` logs an error it used to drop silently, and CI builds the benchmarks and the API docs.

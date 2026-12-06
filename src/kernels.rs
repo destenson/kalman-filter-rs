@@ -11,7 +11,7 @@ use crate::linalg::{
     all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, mirror_upper,
     psd_to_working_precision, rel_tol, CholeskyError,
 };
-use crate::types::{KalmanError, KalmanResult, KalmanScalar};
+use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
 /// `out = A x` for an `out.len() x cols` matrix `A`.
 pub(crate) fn mat_vec<T: KalmanScalar>(a: &[T], x: &[T], cols: usize, out: &mut [T]) {
@@ -212,6 +212,7 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     ws: UpdateScratch<'_, T>,
     new_x: &mut [T],
     new_p: &mut [T],
+    opts: UpdateOptions,
 ) -> Result<(), UpdateFailure> {
     let UpdateScratch { hp, s, a, ap, rkt } = ws;
 
@@ -241,6 +242,10 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     cholesky_in_place(s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Kᵀ = S⁻¹ (H P), by triangular solves (m x n), in place of H P.
+    if !opts.joseph_form {
+        // The simple form needs H P after the solve overwrites it.
+        rkt[..m * n].copy_from_slice(&hp[..m * n]);
+    }
     let kt = hp;
     cholesky_solve_rows(s, kt, m, n);
 
@@ -248,6 +253,20 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     new_x[..n].copy_from_slice(&x[..n]);
     for j in 0..m {
         axpy(&mut new_x[..n], y[j], &kt[j * n..(j + 1) * n]);
+    }
+
+    if !opts.joseph_form {
+        // P+ = P - K (H P), upper triangle then mirrored, so P+ is exactly
+        // symmetric. `rkt` holds H P.
+        new_p[..n * n].copy_from_slice(&p[..n * n]);
+        for l in 0..m {
+            let hp_l = &rkt[l * n..(l + 1) * n];
+            for i in 0..n {
+                axmy(&mut new_p[i * n + i..(i + 1) * n], kt[l * n + i], &hp_l[i..]);
+            }
+        }
+        mirror_upper(new_p, n);
+        return accept_update(new_x, new_p, n, ap, opts);
     }
 
     // A = I - K H
@@ -291,16 +310,25 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     }
     mirror_upper(new_p, n);
 
-    // Accept only a finite estimate with a covariance that is PSD to working
-    // precision.
+    accept_update(new_x, new_p, n, ap, opts)
+}
+
+/// Accept only a finite estimate and, when `opts.check_psd`, a covariance that
+/// is PSD to working precision. `work` (`n x n`) is scratch.
+fn accept_update<T: KalmanScalar>(
+    new_x: &[T],
+    new_p: &[T],
+    n: usize,
+    work: &mut [T],
+    opts: UpdateOptions,
+) -> Result<(), UpdateFailure> {
     if !all_finite(&new_x[..n]) {
         return Err(UpdateFailure::NonFiniteState);
     }
     if !all_finite(&new_p[..n * n]) {
         return Err(UpdateFailure::NonFiniteCovariance);
     }
-    // `ap` is no longer needed, so the check reuses it as its work buffer.
-    if !psd_to_working_precision(&new_p[..n * n], n, &mut ap[..n * n]) {
+    if opts.check_psd && !psd_to_working_precision(&new_p[..n * n], n, &mut work[..n * n]) {
         return Err(UpdateFailure::NotPsd);
     }
     Ok(())
@@ -316,6 +344,7 @@ pub(crate) fn linear_update_vec<T: KalmanScalar>(
     y: &[T],
     n: usize,
     m: usize,
+    opts: UpdateOptions,
 ) -> Result<(Vec<T>, Vec<T>), UpdateFailure> {
     let mut hp = vec![T::zero(); m * n];
     let mut s = vec![T::zero(); m * m];
@@ -341,6 +370,7 @@ pub(crate) fn linear_update_vec<T: KalmanScalar>(
         },
         &mut new_x,
         &mut new_p,
+        opts,
     )?;
     Ok((new_x, new_p))
 }

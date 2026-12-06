@@ -64,7 +64,9 @@ use crate::linalg::all_finite;
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
-use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
+use crate::types::{
+    JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions,
+};
 use num_traits::Zero;
 
 /// Extended Kalman Filter for nonlinear state estimation
@@ -281,7 +283,16 @@ where
     }
 
     /// Update step: incorporate measurement using nonlinear measurement function
+    ///
+    /// Uses the Joseph-form covariance update and rejects a covariance that is
+    /// not PSD to working precision; see [`update_with`](Self::update_with).
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
+        self.update_with(measurement, UpdateOptions::default())
+    }
+
+    /// [`update`](Self::update) with the numerical safeguards chosen by
+    /// `options`, for example [`UpdateOptions::fast`].
+    pub fn update_with(&mut self, measurement: &[T], options: UpdateOptions) -> KalmanResult<()> {
         let n = self.state_dim;
         let m = self.measurement_dim;
 
@@ -326,7 +337,7 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the linear filter.
-        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &H, &self.R, &y, n, m)
+        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &H, &self.R, &y, n, m, options)
             .map_err(|f| f.into_error())?;
 
         self.x = new_x;

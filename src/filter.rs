@@ -10,7 +10,7 @@ use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
-use crate::types::{KalmanError, KalmanResult, KalmanScalar};
+use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 use num_traits::{One, Zero};
 
 #[cfg(feature = "nalgebra")]
@@ -253,8 +253,17 @@ where
         }
     }
 
-    /// Update step: incorporate measurement to correct state estimate
+    /// Update step: incorporate measurement to correct state estimate.
+    ///
+    /// Uses the Joseph-form covariance update and rejects a covariance that is
+    /// not PSD to working precision; see [`update_with`](Self::update_with).
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
+        self.update_with(measurement, UpdateOptions::default())
+    }
+
+    /// [`update`](Self::update) with the numerical safeguards chosen by
+    /// `options`, for example [`UpdateOptions::fast`].
+    pub fn update_with(&mut self, measurement: &[T], options: UpdateOptions) -> KalmanResult<()> {
         let n = self.state_dim;
         let m = self.measurement_dim;
 
@@ -300,7 +309,7 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the other filters.
-        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &self.H, &self.R, &y, n, m)
+        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &self.H, &self.R, &y, n, m, options)
             .map_err(|f| {
                 f.record("kf");
                 f.into_error()
@@ -508,6 +517,16 @@ where
     /// covariance that is not PSD to working precision returns an error and
     /// leaves the filter unchanged.
     pub fn update(&mut self, measurement: &SVector<T, M>) -> KalmanResult<()> {
+        self.update_with(measurement, UpdateOptions::default())
+    }
+
+    /// [`update`](Self::update) with the numerical safeguards chosen by
+    /// `options`, for example [`UpdateOptions::fast`].
+    pub fn update_with(
+        &mut self,
+        measurement: &SVector<T, M>,
+        options: UpdateOptions,
+    ) -> KalmanResult<()> {
         if !all_finite(measurement.as_slice()) {
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
@@ -554,6 +573,7 @@ where
             },
             new_x.as_mut_slice(),
             new_p.as_mut_slice(),
+            options,
         )
         .map_err(|f| f.into_error())?;
 

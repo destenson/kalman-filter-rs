@@ -8,6 +8,61 @@ use num_traits::Float;
 #[deprecated(note = "Use crate::error::{KalmanError, KalmanResult} instead")]
 pub use crate::error::{KalmanError, KalmanResult};
 
+/// Numerical safeguards of a linear measurement update, chosen per call with
+/// [`KalmanFilter::update_with`](crate::KalmanFilter::update_with),
+/// `StaticKalmanFilter::update_with` and
+/// [`ExtendedKalmanFilter::update_with`](crate::ExtendedKalmanFilter::update_with).
+///
+/// The default, used by every `update`, is the Joseph-form covariance update
+/// followed by a check that the new covariance is PSD to working precision.
+/// [`UpdateOptions::fast`] turns both off: the update is cheaper, but on
+/// ill-conditioned models (for example R far below H P Hᵀ) rounding can leave
+/// the covariance indefinite, and nothing reports it. A non-finite result is
+/// always rejected.
+///
+/// The default is planned to become [`UpdateOptions::fast`] in a future major
+/// release; in 1.x it stays the Joseph form with the PSD check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UpdateOptions {
+    /// `P = (I - K H) P (I - K H)ᵀ + K R Kᵀ` when `true` (about 2n³ flops);
+    /// `P = P - K (H P)` when `false` (about n²m flops).
+    pub joseph_form: bool,
+    /// Reject an update whose covariance is not PSD to working precision
+    /// (one Cholesky factorisation of P, about n³/6 flops).
+    pub check_psd: bool,
+}
+
+impl Default for UpdateOptions {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl UpdateOptions {
+    /// Joseph form and PSD check: the behaviour of `update`.
+    pub const fn new() -> Self {
+        Self { joseph_form: true, check_psd: true }
+    }
+
+    /// Simple covariance update and no PSD check.
+    pub const fn fast() -> Self {
+        Self { joseph_form: false, check_psd: false }
+    }
+
+    /// Choose the Joseph form (`true`) or `P - K (H P)` (`false`).
+    pub const fn with_joseph_form(mut self, on: bool) -> Self {
+        self.joseph_form = on;
+        self
+    }
+
+    /// Turn the PSD check of the updated covariance on or off.
+    pub const fn with_psd_check(mut self, on: bool) -> Self {
+        self.check_psd = on;
+        self
+    }
+}
+
 /// Trait for numeric types that can be used in Kalman filters
 pub trait KalmanScalar: Float + Default + fmt::Debug + fmt::Display + 'static {
     /// Small epsilon value for numerical stability
