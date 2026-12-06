@@ -79,6 +79,8 @@ pub mod information;
 mod kernels;
 mod linalg;
 pub mod logging;
+#[cfg(feature = "parallel")]
+pub mod parallel;
 
 #[cfg(feature = "prometheus-metrics")]
 pub mod metrics;
@@ -121,6 +123,9 @@ pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
 pub use scented::CubatureKalmanFilter;
 pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions};
 pub use unscented::{UKFParameters, UnscentedKalmanFilter};
+
+#[cfg(feature = "parallel")]
+pub use parallel::ParallelTuning;
 
 #[cfg(feature = "nalgebra")]
 pub use filter::StaticKalmanFilter;

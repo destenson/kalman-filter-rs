@@ -63,6 +63,21 @@ where
     pub ess_threshold: T,
     /// Time step
     pub dt: T,
+    /// When the `_par` methods use rayon's thread pool (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub parallel_tuning: crate::ParallelTuning,
+}
+
+#[cfg(feature = "parallel")]
+impl<T> crate::parallel::Tuned for ParticleFilter<T>
+where
+    T: KalmanScalar,
+{
+    fn tuning(&mut self) -> &mut crate::ParallelTuning {
+        &mut self.parallel_tuning
+    }
 }
 
 impl<T> ParticleFilter<T>
@@ -170,6 +185,8 @@ where
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: T::from(num_particles / 2).unwrap(),
             dt,
+            #[cfg(feature = "parallel")]
+            parallel_tuning: crate::ParallelTuning::default(),
         })
     }
 
@@ -197,8 +214,27 @@ where
     /// on rayon's thread pool, each thread drawing process noise from its own
     /// `thread_rng`. `motion_model` must be `Sync`. The result has the same
     /// distribution as [`Self::predict`], but not the same random draws.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::predict`].
     #[cfg(feature = "parallel")]
     pub fn predict_par<F>(&mut self, motion_model: F)
+    where
+        F: Fn(&[T], T) -> Vec<T> + Sync,
+        T: Send + Sync,
+    {
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Predict,
+            |pf| pf.predict(&motion_model),
+            |pf| pf.predict_on_pool(&motion_model),
+        )
+    }
+
+    /// [`Self::predict_par`] on the thread pool.
+    #[cfg(feature = "parallel")]
+    fn predict_on_pool<F>(&mut self, motion_model: F)
     where
         F: Fn(&[T], T) -> Vec<T> + Sync,
         T: Send + Sync,
@@ -325,8 +361,27 @@ where
     /// Parallel version of [`Self::update`]: the likelihoods are computed on
     /// rayon's thread pool. `likelihood_fn` must be `Sync`. The reweighting
     /// and any resampling that follow are the same as in [`Self::update`].
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::update`].
     #[cfg(feature = "parallel")]
     pub fn update_par<F>(&mut self, measurement: &[T], likelihood_fn: F) -> KalmanResult<()>
+    where
+        F: Fn(&[T], &[T]) -> T + Sync,
+        T: Send + Sync,
+    {
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Update,
+            |pf| pf.update(measurement, &likelihood_fn),
+            |pf| pf.update_on_pool(measurement, &likelihood_fn),
+        )
+    }
+
+    /// [`Self::update_par`] on the thread pool.
+    #[cfg(feature = "parallel")]
+    fn update_on_pool<F>(&mut self, measurement: &[T], likelihood_fn: F) -> KalmanResult<()>
     where
         F: Fn(&[T], &[T]) -> T + Sync,
         T: Send + Sync,
@@ -395,8 +450,31 @@ where
     /// `measurement_fn` must be `Sync`. The errors are the same as for
     /// [`Self::update_gaussian`], except that when several predictions have
     /// the wrong length, which one is reported is not fixed.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::update_gaussian`].
     #[cfg(feature = "parallel")]
     pub fn update_gaussian_par<H>(
+        &mut self,
+        measurement: &[T],
+        measurement_fn: H,
+    ) -> KalmanResult<()>
+    where
+        H: Fn(&[T]) -> Vec<T> + Sync,
+        T: Send + Sync,
+    {
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::OtherUpdate,
+            |pf| pf.update_gaussian(measurement, &measurement_fn),
+            |pf| pf.update_gaussian_on_pool(measurement, &measurement_fn),
+        )
+    }
+
+    /// [`Self::update_gaussian_par`] on the thread pool.
+    #[cfg(feature = "parallel")]
+    fn update_gaussian_on_pool<H>(
         &mut self,
         measurement: &[T],
         measurement_fn: H,

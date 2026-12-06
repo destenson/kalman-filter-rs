@@ -43,6 +43,8 @@ where
     measurement_noise: Option<Vec<T>>,
     dt: Option<T>,
     control: Option<Vec<T>>,
+    #[cfg(feature = "parallel")]
+    parallel_budget: Option<std::time::Duration>,
 }
 
 impl<T, S> CubatureKalmanFilterBuilder<T, S>
@@ -65,6 +67,8 @@ where
             measurement_noise: None,
             dt: None,
             control: None,
+            #[cfg(feature = "parallel")]
+            parallel_budget: None,
         }
     }
 
@@ -104,6 +108,15 @@ where
         self
     }
 
+    /// Set the time budget of the `_par` methods (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub fn parallel_budget(mut self, budget: std::time::Duration) -> Self {
+        self.parallel_budget = Some(budget);
+        self
+    }
+
     /// Build the Cubature Kalman Filter
     pub fn build(self) -> KalmanResult<CubatureKalmanFilter<T, S>> {
         let n = self.system.state_dim();
@@ -136,7 +149,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        CubatureKalmanFilter::initialize(
+        let mut filter = CubatureKalmanFilter::initialize(
             self.system,
             initial_state,
             initial_covariance,
@@ -144,6 +157,11 @@ where
             measurement_noise,
             dt,
             self.control,
-        )
+        )?;
+        #[cfg(feature = "parallel")]
+        if let Some(budget) = self.parallel_budget {
+            filter.parallel_tuning.set_budget(budget);
+        }
+        Ok(filter)
     }
 }

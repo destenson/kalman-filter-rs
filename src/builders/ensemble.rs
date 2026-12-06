@@ -47,6 +47,8 @@ where
     inflation_factor: T,
     localization_radius: T,
     control: Option<Vec<T>>,
+    #[cfg(feature = "parallel")]
+    parallel_budget: Option<std::time::Duration>,
 }
 
 impl<T, S> EnsembleKalmanFilterBuilder<T, S>
@@ -72,6 +74,8 @@ where
             inflation_factor: T::from(1.05).unwrap_or_else(|| T::from(1.05f64).unwrap()), // 5% default inflation
             localization_radius: T::zero(),
             control: None,
+            #[cfg(feature = "parallel")]
+            parallel_budget: None,
         }
     }
 
@@ -130,6 +134,15 @@ where
         self
     }
 
+    /// Set the time budget of the `_par` methods (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub fn parallel_budget(mut self, budget: std::time::Duration) -> Self {
+        self.parallel_budget = Some(budget);
+        self
+    }
+
     /// Build the Ensemble Kalman Filter
     pub fn build(self) -> KalmanResult<EnsembleKalmanFilter<T, S>> {
         let n = self.system.state_dim();
@@ -166,7 +179,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        EnsembleKalmanFilter::initialize(
+        let mut filter = EnsembleKalmanFilter::initialize(
             self.system,
             initial_mean,
             initial_spread,
@@ -177,6 +190,11 @@ where
             self.inflation_factor,
             self.localization_radius,
             self.control,
-        )
+        )?;
+        #[cfg(feature = "parallel")]
+        if let Some(budget) = self.parallel_budget {
+            filter.parallel_tuning.set_budget(budget);
+        }
+        Ok(filter)
     }
 }

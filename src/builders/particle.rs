@@ -30,6 +30,8 @@ pub struct ParticleFilterBuilder<T: KalmanScalar> {
     dt: Option<T>,
     resampling_strategy: ResamplingStrategy,
     ess_threshold: Option<T>,
+    #[cfg(feature = "parallel")]
+    parallel_budget: Option<std::time::Duration>,
 }
 
 impl<T: KalmanScalar> ParticleFilterBuilder<T> {
@@ -49,6 +51,8 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             dt: None,
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: None,
+            #[cfg(feature = "parallel")]
+            parallel_budget: None,
         }
     }
 
@@ -91,6 +95,15 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
     /// Set the effective sample size threshold for resampling
     pub fn ess_threshold(mut self, threshold: T) -> Self {
         self.ess_threshold = Some(threshold);
+        self
+    }
+
+    /// Set the time budget of the `_par` methods (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub fn parallel_budget(mut self, budget: std::time::Duration) -> Self {
+        self.parallel_budget = Some(budget);
         self
     }
 
@@ -138,6 +151,11 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
 
         if let Some(threshold) = self.ess_threshold {
             pf.ess_threshold = threshold;
+        }
+
+        #[cfg(feature = "parallel")]
+        if let Some(budget) = self.parallel_budget {
+            pf.parallel_tuning.set_budget(budget);
         }
 
         Ok(pf)

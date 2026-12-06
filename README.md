@@ -306,7 +306,7 @@ The library is optimized for:
 
 ### Parallel processing
 
-With the `parallel` feature, these methods run the per-particle, per-member or per-point work on `rayon`'s thread pool. The serial methods are unchanged, so you choose where to use threads:
+With the `parallel` feature, these methods can run the per-particle, per-member or per-point work on `rayon`'s thread pool. The serial methods are unchanged:
 
 | Filter | Parallel methods | What runs in parallel |
 |--------|------------------|-----------------------|
@@ -316,18 +316,24 @@ With the `parallel` feature, these methods run the per-particle, per-member or p
 
 The closures and systems they call must be `Sync`. Each method gives the same result as its serial counterpart, except that `ParticleFilter::predict_par` draws its process noise from each thread's own random number generator, so its draws differ (with the same distribution).
 
-Threads only pay off when each call has enough work to cover the cost of handing it to the pool, which was 20 to 40 µs per parallel section on the 4-core machine measured here. Measured speedups (serial time / parallel time, above 1 is faster):
+Threads only pay off when a step has enough work to cover the cost of handing it to the pool, so each `_par` method decides for itself whether to use them. Every filter with `_par` methods has a `parallel_tuning` field (a `ParallelTuning`) that times each of its `_par` steps:
+
+- The first call of a step runs serially. If it took longer than the budget, the next call runs on the pool, and from then on the step uses whichever of its last serial and parallel runs was faster. Every 64th call measures both again, so the choice follows changes in your model's cost.
+- The default budget is `2 * overhead * p / (p - 1)`, where `p` is the number of threads in rayon's pool and `overhead` is the cost of one hand-off to it, measured once per process in well under a millisecond. With one thread the `_par` methods always run serially.
+- To set the budget yourself, use `parallel_budget(..)` on the builder or `ParallelTuning::set_budget`.
+
+So calling the `_par` methods is never much slower than calling the serial ones, and is faster when the work is large. Measured on a 4-core cloud VM, where the default budget came to about 175 µs (serial time / `_par` time, above 1 is faster):
 
 | Workload | Speedup |
 |----------|---------|
-| Particle filter predict, 4 states, O(n) motion model: 1,000 / 10,000 / 100,000 particles | 0.58 / 0.78 / 1.37 |
-| Particle filter predict, motion model of about 0.5 µs per call: 1,000 / 10,000 / 100,000 particles | 1.95 / 2.44 / 2.92 |
-| Particle filter Gaussian update: 1,000 / 10,000 / 100,000 particles | 0.25 / 1.05 / 1.42 |
-| Ensemble forecast, n = 12, model of about 1.6 µs per call: 100 / 500 / 2,000 members | 1.57 / 2.43 / 2.82 |
-| Ensemble update, n = 32: 100 / 500 / 2,000 members | 0.78 / 1.41 / 1.94 |
-| Unscented or cubature predict + update, n = 4 / 12 / 32, O(n) model | 0.02 / 0.06 / 0.36 |
+| Particle filter predict, 4 states, O(n) motion model: 1,000 / 10,000 / 100,000 particles | 0.98 / 0.98 / 1.27 |
+| Particle filter predict, motion model of about 0.5 µs per call: 100 / 1,000 / 10,000 / 100,000 particles | 1.00 / 1.77 / 2.18 / 3.02 |
+| Particle filter Gaussian update: 1,000 / 10,000 / 100,000 particles | 1.01 / 0.99 / 1.57 |
+| Ensemble forecast, n = 12, model of about 1.6 µs per call: 50 / 100 / 500 / 2,000 members | 0.99 / 1.01 / 2.02 / 2.69 |
+| Ensemble update, n = 32: 100 / 500 / 2,000 members | 0.98 / 1.28 / 1.75 |
+| Unscented or cubature predict + update, n = 4 / 12 / 32, O(n) model | 0.87 / 0.97 / 1.00 |
 
-So use the `_par` methods for large particle sets and ensembles, or for models that are expensive to evaluate, and benchmark your own model: below a few thousand particles or members with a cheap model, and for the unscented and cubature filters at these sizes, the serial methods are faster.
+Without the switching, the same `_par` calls ran as slowly as 0.02 to 0.6 times serial speed for the small workloads in this table. The remaining cost at the smallest sizes is the timing itself, a fraction of a microsecond per call.
 
 ## Examples
 

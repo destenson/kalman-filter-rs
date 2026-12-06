@@ -1,11 +1,16 @@
 //! The `_par` methods of the `parallel` feature give the same results as
 //! their serial counterparts. Where the serial method draws random noise, the
-//! noise is turned off so the two can be compared exactly.
+//! noise is turned off so the two can be compared exactly. The parallel
+//! filters get a budget of zero, so the second call of each step runs on the
+//! thread pool, and later calls do whenever that is faster.
 #![cfg(feature = "parallel")]
+
+use std::time::Duration;
 
 use kalman_filters::{
     CubatureKalmanFilterBuilder, EnsembleKalmanFilter, EnsembleKalmanFilterBuilder, KalmanError,
-    NonlinearSystem, ParticleFilter, ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
+    NonlinearSystem, ParallelTuning, ParticleFilter, ParticleFilterBuilder,
+    UnscentedKalmanFilterBuilder,
 };
 
 const DT: f64 = 0.1;
@@ -72,6 +77,7 @@ fn ukf_par_matches_serial() {
                 .unwrap()
         };
         let (mut serial, mut par) = (build(), build());
+        par.parallel_tuning = ParallelTuning::new(Duration::ZERO);
         for step in 0..20 {
             serial.predict().unwrap();
             par.predict_par().unwrap();
@@ -103,6 +109,7 @@ fn ckf_par_matches_serial() {
                 .unwrap()
         };
         let (mut serial, mut par) = (build(), build());
+        par.parallel_tuning = ParallelTuning::new(Duration::ZERO);
         for step in 0..20 {
             serial.predict().unwrap();
             par.predict_par().unwrap();
@@ -150,6 +157,7 @@ fn enkf_pair(
         .unwrap();
     par.R = serial.R.clone();
     par.ensemble = serial.ensemble.clone();
+    par.parallel_tuning = ParallelTuning::new(Duration::ZERO);
     (serial, par)
 }
 
@@ -223,6 +231,7 @@ fn pf_pair(n: usize, count: usize) -> (ParticleFilter<f64>, ParticleFilter<f64>)
     let serial = build();
     let mut par = build();
     par.particles = serial.particles.clone();
+    par.parallel_tuning = ParallelTuning::new(Duration::ZERO);
     (serial, par)
 }
 
@@ -273,8 +282,11 @@ fn pf_predict_par_adds_process_noise() {
         .process_noise_std(vec![0.5, 0.0])
         .measurement_noise_std(vec![0.2])
         .dt(DT)
+        .parallel_budget(Duration::ZERO)
         .build()
         .unwrap();
+    // The first call runs serially to time the step; the second uses the pool.
+    pf.predict_par(|s, _| s.to_vec());
     let before: Vec<Vec<f64>> = pf.particles.iter().map(|p| p.state.clone()).collect();
     pf.predict_par(|s, _| s.to_vec());
     let moves: Vec<f64> = pf
@@ -329,4 +341,54 @@ fn pf_par_errors_match_serial() {
     // A non-finite prediction is not committed.
     par.predict_par(|_, _| vec![f64::NAN; n]);
     assert_same_particles(&serial, &par);
+}
+
+/// Whether a `predict_par` call ran any of the motion model off the calling
+/// thread.
+fn used_other_threads(pf: &mut ParticleFilter<f64>) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let caller = std::thread::current().id();
+    let other = AtomicBool::new(false);
+    pf.predict_par(|s, _| {
+        if std::thread::current().id() != caller {
+            other.store(true, Ordering::Relaxed);
+        }
+        s.to_vec()
+    });
+    other.into_inner()
+}
+
+#[test]
+fn par_methods_use_the_pool_only_above_the_budget() {
+    let build = |count: usize, budget: Option<Duration>| {
+        let mut builder = ParticleFilterBuilder::new(2, count)
+            .initial_mean(vec![0.0; 2])
+            .initial_std(vec![1.0; 2])
+            .process_noise_std(vec![0.0; 2])
+            .measurement_noise_std(vec![0.2])
+            .dt(DT);
+        if let Some(budget) = budget {
+            builder = builder.parallel_budget(budget);
+        }
+        builder.build().unwrap()
+    };
+    let pool = rayon::current_num_threads() > 1;
+
+    // The first call is timed serially; the step exceeds a zero budget, so
+    // the second call is timed on the pool.
+    let mut cheap_budget = build(2000, Some(Duration::ZERO));
+    assert!(!used_other_threads(&mut cheap_budget));
+    let later: Vec<bool> = (0..10)
+        .map(|_| used_other_threads(&mut cheap_budget))
+        .collect();
+    assert_eq!(later.iter().any(|&u| u), pool);
+
+    // A step can never exceed the largest budget.
+    let mut no_budget = build(2000, Some(Duration::MAX));
+    assert!((0..10).all(|_| !used_other_threads(&mut no_budget)));
+
+    // Copying 10 two-element states is far below the default budget, even
+    // in an unoptimised build.
+    let mut default = build(10, None);
+    assert!((0..10).all(|_| !used_other_threads(&mut default)));
 }

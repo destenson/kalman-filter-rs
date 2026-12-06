@@ -64,6 +64,22 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// When the `_par` methods use rayon's thread pool (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub parallel_tuning: crate::ParallelTuning,
+}
+
+#[cfg(feature = "parallel")]
+impl<T, S> crate::parallel::Tuned for CubatureKalmanFilter<T, S>
+where
+    T: KalmanScalar,
+    S: NonlinearSystem<T>,
+{
+    fn tuning(&mut self) -> &mut crate::ParallelTuning {
+        &mut self.parallel_tuning
+    }
 }
 
 impl<T, S> CubatureKalmanFilter<T, S>
@@ -155,6 +171,8 @@ where
             weight,
             control,
             dt,
+            #[cfg(feature = "parallel")]
+            parallel_tuning: crate::ParallelTuning::default(),
         };
 
         Ok(filter)
@@ -216,8 +234,27 @@ where
     /// Parallel version of [`Self::predict`]: the cubature points are
     /// propagated through the state transition on rayon's thread pool. The
     /// system must be `Sync`. The result is the same as [`Self::predict`]'s.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::predict`].
     #[cfg(feature = "parallel")]
     pub fn predict_par(&mut self) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Predict,
+            |f| f.predict(),
+            |f| f.predict_on_pool(),
+        )
+    }
+
+    /// [`Self::predict_par`] on the thread pool.
+    #[cfg(feature = "parallel")]
+    fn predict_on_pool(&mut self) -> KalmanResult<()>
     where
         S: Sync,
         T: Send + Sync,
@@ -288,8 +325,27 @@ where
     /// Parallel version of [`Self::update`]: the cubature points are mapped
     /// through the measurement function on rayon's thread pool. The system
     /// must be `Sync`. The result is the same as [`Self::update`]'s.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::update`].
     #[cfg(feature = "parallel")]
     pub fn update_par(&mut self, measurement: &[T]) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Update,
+            |f| f.update(measurement),
+            |f| f.update_on_pool(measurement),
+        )
+    }
+
+    /// [`Self::update_par`] on the thread pool.
+    #[cfg(feature = "parallel")]
+    fn update_on_pool(&mut self, measurement: &[T]) -> KalmanResult<()>
     where
         S: Sync,
         T: Send + Sync,

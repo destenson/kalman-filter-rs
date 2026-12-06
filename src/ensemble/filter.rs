@@ -101,6 +101,22 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// When the `_par` methods use rayon's thread pool (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub parallel_tuning: crate::ParallelTuning,
+}
+
+#[cfg(feature = "parallel")]
+impl<T, S> crate::parallel::Tuned for EnsembleKalmanFilter<T, S>
+where
+    T: KalmanScalar,
+    S: NonlinearSystem<T>,
+{
+    fn tuning(&mut self) -> &mut crate::ParallelTuning {
+        &mut self.parallel_tuning
+    }
 }
 
 impl<T, S> EnsembleKalmanFilter<T, S>
@@ -224,6 +240,8 @@ where
             localization_radius,
             control,
             dt,
+            #[cfg(feature = "parallel")]
+            parallel_tuning: crate::ParallelTuning::default(),
         })
     }
 
@@ -283,13 +301,22 @@ where
     /// Parallel version of [`Self::forecast`]: the members are propagated
     /// through the state transition on rayon's thread pool. The system must
     /// be `Sync`. The result is the same as [`Self::forecast`]'s.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::forecast`].
     #[cfg(feature = "parallel")]
     pub fn forecast_par(&mut self)
     where
         S: Sync,
         T: Send + Sync,
     {
-        self.forecast_with::<Parallel>()
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Predict,
+            |f| f.forecast(),
+            |f| f.forecast_with::<Parallel>(),
+        )
     }
 
     /// The forecast step shared by [`Self::forecast`] and `forecast_par`.
@@ -357,13 +384,22 @@ where
     /// updates are computed, on rayon's thread pool. The system must be
     /// `Sync`. The perturbed observations are drawn as in [`Self::update`],
     /// and the result is otherwise the same.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::update`].
     #[cfg(feature = "parallel")]
     pub fn update_par(&mut self, observation: &[T]) -> KalmanResult<()>
     where
         S: Sync,
         T: Send + Sync,
     {
-        self.update_with_tapers::<Parallel>(observation, None)
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::Update,
+            |f| f.update(observation),
+            |f| f.update_with_tapers::<Parallel>(observation, None),
+        )
     }
 
     /// Update step with covariance localization.
@@ -393,6 +429,10 @@ where
 
     /// Parallel version of [`Self::update_localized`], parallelised as
     /// [`Self::update_par`] is. The system must be `Sync`.
+    ///
+    /// The thread pool is only used when this step takes longer than the
+    /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
+    /// this runs [`Self::update_localized`].
     #[cfg(feature = "parallel")]
     pub fn update_localized_par(
         &mut self,
@@ -405,7 +445,12 @@ where
         T: Send + Sync,
     {
         let tapers = self.localization_tapers(state_positions, observation_positions)?;
-        self.update_with_tapers::<Parallel>(observation, tapers)
+        crate::parallel::run_step(
+            self,
+            crate::parallel::Step::OtherUpdate,
+            |f| f.update_with_tapers::<Serial>(observation, tapers.clone()),
+            |f| f.update_with_tapers::<Parallel>(observation, tapers.clone()),
+        )
     }
 
     /// Check the localization positions and compute the state-observation and

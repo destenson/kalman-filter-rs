@@ -44,6 +44,8 @@ where
     dt: Option<T>,
     ukf_params: UKFParameters<T>,
     control: Option<Vec<T>>,
+    #[cfg(feature = "parallel")]
+    parallel_budget: Option<std::time::Duration>,
 }
 
 impl<T, S> UnscentedKalmanFilterBuilder<T, S>
@@ -67,6 +69,8 @@ where
             dt: None,
             ukf_params: UKFParameters::default(),
             control: None,
+            #[cfg(feature = "parallel")]
+            parallel_budget: None,
         }
     }
 
@@ -130,6 +134,15 @@ where
         self
     }
 
+    /// Set the time budget of the `_par` methods (see
+    /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
+    /// `parallel` feature.
+    #[cfg(feature = "parallel")]
+    pub fn parallel_budget(mut self, budget: std::time::Duration) -> Self {
+        self.parallel_budget = Some(budget);
+        self
+    }
+
     /// Build the Unscented Kalman Filter
     pub fn build(self) -> KalmanResult<UnscentedKalmanFilter<T, S>> {
         let n = self.system.state_dim();
@@ -162,7 +175,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        UnscentedKalmanFilter::initialize(
+        let mut filter = UnscentedKalmanFilter::initialize(
             self.system,
             initial_state,
             initial_covariance,
@@ -171,6 +184,11 @@ where
             dt,
             self.ukf_params,
             self.control,
-        )
+        )?;
+        #[cfg(feature = "parallel")]
+        if let Some(budget) = self.parallel_budget {
+            filter.parallel_tuning.set_budget(budget);
+        }
+        Ok(filter)
     }
 }

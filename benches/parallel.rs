@@ -1,7 +1,8 @@
 //! Serial vs parallel benchmarks for the particle, ensemble, unscented and
 //! cubature filters: each workload is timed with the serial method and with
-//! its `_par` counterpart. Run with `cargo bench --features parallel --bench
-//! parallel`.
+//! its `_par` counterpart, which uses the thread pool only where that is
+//! faster (see `ParallelTuning`). Run with `cargo bench --features parallel
+//! --bench parallel`.
 //!
 //! Model: constant velocity with `axes` independent axes, state
 //! [p0, v0, p1, v1, ...] (n = 2*axes), positions measured (m = axes), the
