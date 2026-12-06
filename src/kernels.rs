@@ -262,7 +262,11 @@ pub(crate) fn linear_update<T: KalmanScalar>(
         for l in 0..m {
             let hp_l = &rkt[l * n..(l + 1) * n];
             for i in 0..n {
-                axmy(&mut new_p[i * n + i..(i + 1) * n], kt[l * n + i], &hp_l[i..]);
+                axmy(
+                    &mut new_p[i * n + i..(i + 1) * n],
+                    kt[l * n + i],
+                    &hp_l[i..],
+                );
             }
         }
         mirror_upper(new_p, n);
@@ -334,25 +338,29 @@ fn accept_update<T: KalmanScalar>(
     Ok(())
 }
 
-/// Allocate scratch for [`linear_update`] and run it, returning the new state
-/// and covariance. For filters that keep their state in `Vec`s.
+/// Run [`linear_update`] for filters that keep their state in `Vec`s, with
+/// one heap allocation for all scratch and the candidate estimate. On
+/// success the result is copied into `x` and `p`; on failure they are
+/// untouched.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn linear_update_vec<T: KalmanScalar>(
-    x: &[T],
-    p: &[T],
+    x: &mut Vec<T>,
+    p: &mut Vec<T>,
     h: &[T],
     r: &[T],
     y: &[T],
     n: usize,
     m: usize,
     opts: UpdateOptions,
-) -> Result<(Vec<T>, Vec<T>), UpdateFailure> {
-    let mut hp = vec![T::zero(); m * n];
-    let mut s = vec![T::zero(); m * m];
-    let mut a = vec![T::zero(); n * n];
-    let mut ap = vec![T::zero(); n * n];
-    let mut rkt = vec![T::zero(); m * n];
-    let mut new_x = vec![T::zero(); n];
-    let mut new_p = vec![T::zero(); n * n];
+) -> Result<(), UpdateFailure> {
+    let (mn, mm, nn) = (m * n, m * m, n * n);
+    let mut buf = vec![T::zero(); 2 * mn + mm + 3 * nn + n];
+    let (hp, rest) = buf.split_at_mut(mn);
+    let (s, rest) = rest.split_at_mut(mm);
+    let (a, rest) = rest.split_at_mut(nn);
+    let (ap, rest) = rest.split_at_mut(nn);
+    let (rkt, rest) = rest.split_at_mut(mn);
+    let (new_p, new_x) = rest.split_at_mut(nn);
     linear_update(
         x,
         p,
@@ -361,18 +369,23 @@ pub(crate) fn linear_update_vec<T: KalmanScalar>(
         y,
         n,
         m,
-        UpdateScratch {
-            hp: &mut hp,
-            s: &mut s,
-            a: &mut a,
-            ap: &mut ap,
-            rkt: &mut rkt,
-        },
-        &mut new_x,
-        &mut new_p,
+        UpdateScratch { hp, s, a, ap, rkt },
+        new_x,
+        new_p,
         opts,
     )?;
-    Ok((new_x, new_p))
+    store(x, new_x);
+    store(p, new_p);
+    Ok(())
+}
+
+/// Overwrite `dst` with `src`, reusing its allocation when the lengths match.
+pub(crate) fn store<T: Copy>(dst: &mut Vec<T>, src: &[T]) {
+    if dst.len() == src.len() {
+        dst.copy_from_slice(src);
+    } else {
+        *dst = src.to_vec();
+    }
 }
 
 // ---------------------------------------------------------------------------

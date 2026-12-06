@@ -21,7 +21,11 @@ fn cv() -> KalmanFilter<f64> {
 /// A nearly singular P with R ten orders of magnitude below it: the simple
 /// form rounds to an indefinite covariance, the Joseph form does not.
 fn ill_conditioned() -> KalmanFilter<f64> {
-    let (a, b, c) = (1.2349625147290653e7, -4.417694986882298e6, 1.580293238302222e6);
+    let (a, b, c) = (
+        1.2349625147290653e7,
+        -4.417694986882298e6,
+        1.580293238302222e6,
+    );
     KalmanFilter::initialize(
         2,
         1,
@@ -46,7 +50,12 @@ fn default_options_are_joseph_with_psd_check() {
     assert_eq!(o, UpdateOptions::new());
     let f = UpdateOptions::fast();
     assert!(!f.joseph_form && !f.check_psd);
-    assert_eq!(UpdateOptions::new().with_joseph_form(false).with_psd_check(false), f);
+    assert_eq!(
+        UpdateOptions::new()
+            .with_joseph_form(false)
+            .with_psd_check(false),
+        f
+    );
 }
 
 #[test]
@@ -64,7 +73,10 @@ fn update_equals_update_with_default_bit_for_bit() {
 
 #[test]
 fn simple_form_matches_joseph_on_a_benign_model() {
-    for opts in [UpdateOptions::new().with_joseph_form(false), UpdateOptions::fast()] {
+    for opts in [
+        UpdateOptions::new().with_joseph_form(false),
+        UpdateOptions::fast(),
+    ] {
         let (mut j, mut s) = (cv(), cv());
         for k in 0..100 {
             j.predict();
@@ -100,7 +112,11 @@ fn psd_check_rejects_an_indefinite_simple_update_and_leaves_the_filter_unchanged
 fn without_the_psd_check_the_indefinite_result_is_accepted() {
     let mut kf = ill_conditioned();
     kf.update_with(&[0.0], UpdateOptions::fast()).unwrap();
-    assert!(det2(&kf.P) < 0.0, "expected the documented failure mode, got {:?}", kf.P);
+    assert!(
+        det2(&kf.P) < 0.0,
+        "expected the documented failure mode, got {:?}",
+        kf.P
+    );
 }
 
 #[test]
@@ -134,7 +150,8 @@ fn static_filter_update_with_matches_the_vec_filter() {
         s.predict();
         v.predict();
         let z = (k as f64 * 0.3).sin();
-        s.update_with(&SVector::from([z]), UpdateOptions::fast()).unwrap();
+        s.update_with(&SVector::from([z]), UpdateOptions::fast())
+            .unwrap();
         v.update_with(&[z], UpdateOptions::fast()).unwrap();
         for (a, b) in s.state().iter().zip(&v.x) {
             assert!((a - b).abs() <= 1e-12 * (1.0 + a.abs()));

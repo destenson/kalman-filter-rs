@@ -42,12 +42,18 @@ impl Default for UpdateOptions {
 impl UpdateOptions {
     /// Joseph form and PSD check: the behaviour of `update`.
     pub const fn new() -> Self {
-        Self { joseph_form: true, check_psd: true }
+        Self {
+            joseph_form: true,
+            check_psd: true,
+        }
     }
 
     /// Simple covariance update and no PSD check.
     pub const fn fast() -> Self {
-        Self { joseph_form: false, check_psd: false }
+        Self {
+            joseph_form: false,
+            check_psd: false,
+        }
     }
 
     /// Choose the Joseph form (`true`) or `P - K (H P)` (`false`).

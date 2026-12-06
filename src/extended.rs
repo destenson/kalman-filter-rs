@@ -337,11 +337,8 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the linear filter.
-        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &H, &self.R, &y, n, m, options)
+        linear_update_vec(&mut self.x, &mut self.P, &H, &self.R, &y, n, m, options)
             .map_err(|f| f.into_error())?;
-
-        self.x = new_x;
-        self.P = new_p;
 
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));
 

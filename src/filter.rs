@@ -4,7 +4,8 @@
 use crate::prelude::*;
 
 use crate::kernels::{
-    innovation, linear_update, linear_update_vec, mat_vec, propagate_covariance, UpdateScratch,
+    innovation, linear_update, linear_update_vec, mat_vec, propagate_covariance, store,
+    UpdateScratch,
 };
 use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
@@ -219,23 +220,24 @@ where
         }
 
         // x = F * x, and P = F * P * F^T + Q, exactly symmetric.
-        let mut new_x = vec![T::zero(); n];
-        mat_vec(&self.F, &self.x, n, &mut new_x);
-        let mut fp = vec![T::zero(); n * n];
-        let mut new_p = vec![T::zero(); n * n];
-        propagate_covariance(&self.F, &self.P, &self.Q, n, &mut fp, &mut new_p);
+        // One allocation for the scratch and the candidate estimate.
+        let mut buf = vec![T::zero(); n + 2 * n * n];
+        let (new_x, rest) = buf.split_at_mut(n);
+        let (fp, new_p) = rest.split_at_mut(n * n);
+        mat_vec(&self.F, &self.x, n, new_x);
+        propagate_covariance(&self.F, &self.P, &self.Q, n, fp, new_p);
 
         // Never commit a non-finite estimate. `predict` cannot return
         // an error in 1.x, so the step is skipped and the error is logged.
-        if !all_finite(&new_x) || !all_finite(&new_p) {
+        if !all_finite(new_x) || !all_finite(new_p) {
             error!("Predict produced a non-finite state or covariance; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "divergence");
             return;
         }
 
-        self.x = new_x;
-        self.P = new_p;
+        store(&mut self.x, new_x);
+        store(&mut self.P, new_p);
 
         debug!("Predict complete: state_norm={:.6}", state_norm(&self.x));
 
@@ -309,14 +311,20 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the other filters.
-        let (new_x, new_p) = linear_update_vec(&self.x, &self.P, &self.H, &self.R, &y, n, m, options)
-            .map_err(|f| {
-                f.record("kf");
-                f.into_error()
-            })?;
-
-        self.x = new_x;
-        self.P = new_p;
+        linear_update_vec(
+            &mut self.x,
+            &mut self.P,
+            &self.H,
+            &self.R,
+            &y,
+            n,
+            m,
+            options,
+        )
+        .map_err(|f| {
+            f.record("kf");
+            f.into_error()
+        })?;
 
         debug!("Update complete: state_norm={:.6}", state_norm(&self.x));
 
