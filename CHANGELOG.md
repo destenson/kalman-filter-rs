@@ -11,6 +11,7 @@
 
 ### Changed behaviour
 
+- The `legacy` feature and the `kalman_filters::legacy` module are removed, along with the `legacy` example. With the feature on, `kalman_filters::KalmanFilter` was the `f32`-only wrapper from the `legacy` module (`new(state_dim, measurement_dim, control_dim)`, `transition_matrix`, `correct`, ...) and the real filter was re-exported as `ModernKalmanFilter`; both of those are gone, and `kalman_filters::KalmanFilter` is always `filter::KalmanFilter`. Callers must drop `legacy` from their features, since Cargo rejects an unknown feature. Code that used the wrapper must build the filter with `KalmanFilterBuilder` or `KalmanFilter::new(state_dim, measurement_dim)`, set the `F`, `H`, `Q`, `R`, `P` and `x` fields in place of `transition_matrix`, `measurement_matrix`, `process_noise_cov`, `measurement_noise_cov`, `error_cov_post` and `state_post`, call `predict()` for `predict(None)` and `update(measurement)` for `correct(measurement)` (which now returns a `Result` the wrapper used to discard), and read `x` and `P` (or `state()` and `covariance()`) for `state()` and `error_cov()`. Code that used `ModernKalmanFilter` must use `KalmanFilter`.
 - `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` have a new public field, `update_options`. Code that builds one of them with a struct literal must add it (`update_options: UpdateOptions::default()` keeps the previous behaviour). Code that uses the constructors or builders is unaffected.
 
 ### Changed

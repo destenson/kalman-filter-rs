@@ -22,8 +22,8 @@ alloc = ["rand_distr/alloc"]
 # no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
 # (a global allocator is required) and uses `libm` for float math:
 # `cargo build --no-default-features --features libm`.
-# The `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features
-# work without `std`. The particle and ensemble filters, the distributed,
+# The `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
+# without `std`. The particle and ensemble filters, the distributed,
 # consensus and sparse information filters, and the `parallel`, `opencv`,
 # `prometheus-metrics` and `tracing-subscriber` features need `std`.
 libm = ["num-traits/libm", "nalgebra?/libm"]
@@ -32,7 +32,6 @@ opencv = ["dep:opencv", "std"]
 parallel = ["rayon", "std"]
 serde = ["dep:serde", "serde/derive"]
 adskalman = ["dep:adskalman"]
-legacy = []
 tracing-subscriber = ["dep:tracing-subscriber", "std"]
 prometheus-metrics = ["dep:prometheus-client", "std"]
 log = ["dep:log"]
@@ -97,12 +96,6 @@ required-features = ["opencv"]
 name = "parallel"
 harness = false
 required-features = ["parallel"]
-
-
-[[example]]
-path = "examples/main.rs"
-name = "legacy"
-required-features = ["legacy"]
 
 
 [[example]]

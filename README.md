@@ -146,7 +146,6 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
-| `legacy` | Legacy `KalmanFilter` API compatibility layer (see the `legacy` example) |
 | `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
 | `parallel` | `_par` versions of the particle, ensemble, unscented and cubature filter steps that run on `rayon`'s thread pool (see [Parallel processing](#parallel-processing)) |
@@ -162,7 +161,7 @@ kalman_filters = { version = "1.1", default-features = false, features = ["libm"
 
 Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.87 or newer, the same minimum as every other build.
 
-These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman`, `alloc` and `legacy`. For example:
+These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
 
 ```toml
 [dependencies]
