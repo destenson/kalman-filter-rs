@@ -2,9 +2,9 @@
 
 ## Executive Summary
 
-This document reviews Kalman filter implementations, with a detailed, measured comparison of `kalman_filters` against the other Rust crates and a broader, unmeasured look at libraries in other languages.
+This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with the leading libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run here, it was benchmarked on the same machine with the same model and sizes; everything else is marked as not measured.
 
-Last updated 2026-12-06, for `kalman_filters` 1.1.1. The Rust ecosystem comparison and its benchmarks are from that date. The sections on other languages date from the January 2025 version of this review and have not been re-checked.
+Last updated 2026-12-06, for `kalman_filters` 1.1.1.
 
 ### Key Findings
 
@@ -15,23 +15,8 @@ Last updated 2026-12-06, for `kalman_filters` 1.1.1. The Rust ecosystem comparis
   - **Smoothers and numerically robust forms.** It has no RTS or fixed-lag smoother, and no square-root or UD form. adskalman, kalmanfilt, minikalman, typed-kalman and bayes_estimate each have at least one of these.
   - **Embedded.** The crate builds for `no_std` targets but needs a global allocator, and the particle and ensemble filters need `std`. minikalman, typed-kalman, kfilter and adskalman run without an allocator.
 - The `serde` feature exists, but in 1.1.1 no type implements `Serialize` or `Deserialize`. Among the main crates below, only kfilter has working serde support.
-
-## Global Landscape Analysis
-
-### Filter Implementation Coverage by Language
-
-| Language | Leading Libraries | Filter Variants | Production Ready | Performance (not measured, except Rust) |
-|----------|------------------|-----------------|------------------|-------------|
-| **Rust (Ours)** | kalman_filters | 7 (KF, EKF, UKF, PF, EnKF, CKF, IF) | ✅ | Measured: 3 to 9× slower than the fastest Rust crate for KF and EKF, 1.7 to 5.5× for UKF (see below) |
-| **Rust (Others)** | minikalman, bayes_estimate, typed-kalman, smelly, kfilter, adskalman, kalmanfilt | 2 to 9 | ✅ | Measured: the fastest Rust crates (see below) |
-| **MATLAB** | Control System Toolbox | 8+ | ✅ | Good |
-| **C++** | OpenCV, BFL | 5-6 | ✅ | Excellent |
-| **Python** | FilterPy | 10+ | ✅ | Poor |
-| **Julia** | KalmanFilters.jl | 6 | ✅ | Very Good |
-| **Java** | Apache Commons | 2-3 | ✅ | Good |
-| **JavaScript** | kalmanjs | 1-2 | ⚠️ | Poor |
-| **Go** | go-kalman | 2 | ⚠️ | Good |
-| **R** | KFAS | 5+ | ✅ | Moderate |
+- Against other languages, the fastest C and C++ libraries (mherb/kalman, TinyEKF) are in the same range as the fastest Rust crates, and 1.2 to 11 times faster than `kalman_filters`. OpenCV's linear filter is slower than ours at n = 4 and 12 but faster at n = 32; Apache Commons Math's is slower at every size. FilterPy in Python is 27 to 64 times slower than ours at n = 4, but its linear filter and EKF are faster than ours at n = 32, where NumPy's matrix products dominate.
+- In features, FilterPy, LowLevelParticleFilters.jl and MATLAB's tracking filters offer what `kalman_filters` lacks: smoothers, IMM, and (FilterPy and LowLevelParticleFilters.jl) square-root forms, alongside ensemble or particle filters.
 
 ## Rust Ecosystem Comparison
 
@@ -175,117 +160,87 @@ Behind:
 - Working serde support.
 
 
-## Comprehensive Feature Matrix (all languages)
+## Other Languages
 
-The columns for other languages are from the January 2025 review and were not re-checked. The column for this crate is current as of 1.1.1.
+### Libraries compared
 
+The libraries below were chosen as the most used or most complete general-purpose Kalman filter libraries in each language. Versions and dates are from each project's package registry or repository on 2026-12-06.
 
-### Core Filtering Algorithms
+| Library | Language | Version (date) | KF | EKF | UKF | CKF | Information | Square-root | EnKF | Particle | Smoother | Other | License |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **kalman_filters** | Rust | 1.1.1 (2026-12) | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ | ✅ | ❌ | distributed and sparse information filters | MIT |
+| [FilterPy] | Python | 2.0.0 (2026-10) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ◐ resampling helpers only | ✅ RTS, fixed-lag | IMM, MMAE, fading memory, H∞, g-h, least squares, discrete Bayes | MIT |
+| [pykalman] | Python | 0.11.2 (2026-01) | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | EM parameter learning | BSD |
+| [dynamax] | Python (JAX) | 1.0.3 (2026-10) | ✅ | ✅ | ✅ | not checked | not checked | not checked | ❌ | ❌ | ✅ | HMMs, EM, SGD and HMC parameter estimation | MIT |
+| [OpenCV] `cv::KalmanFilter` | C++ | 4.x (4.6.0 measured) | ✅ | ◐ the user updates the matrices | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | | Apache-2.0 |
+| [mherb/kalman] | C++ (Eigen, header-only) | no releases; last commit 2018-08 | ◐ via the EKF | ✅ | ✅ | ❌ | ❌ | ✅ square-root EKF and UKF | ❌ | ❌ | ❌ | compile-time sizes | MIT |
+| [TinyEKF] | C (single header) | no releases; last commit 2026-04 | ◐ via the EKF | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | no heap, compile-time sizes, float or double, for microcontrollers | MIT |
+| [Apache Commons Math] | Java | 3.6.1 (2016) | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | | Apache-2.0 |
+| [LowLevelParticleFilters.jl] | Julia | not checked | ✅ | ✅ (automatic Jacobians) | ✅ | not listed | not listed | ✅ square-root KF and EKF | ✅ | ✅ several kinds | ✅ Kalman and particle smoothers | iterated EKF, IMM, Rao-Blackwellized PF (experimental) | not checked |
+| MATLAB [Sensor Fusion and Tracking Toolbox] | MATLAB | proprietary | ✅ | ✅ | ✅ | ✅ | not listed | not listed | not listed | ✅ | ✅ fixed-interval and fixed-lag (since R2021a) | alpha-beta, IMM, Gaussian-sum, PHD filters | proprietary |
+| [KFAS] | R | 1.6.0 (2025-05) | ✅ | not listed | not listed | not listed | not listed | not listed | not listed | not listed | ✅ | non-Gaussian (exponential-family) observations | GPL-2 or later |
 
-| Feature | Ours | MATLAB | C++ (OpenCV) | Python (FilterPy) | Julia | Best-in-Class |
-|---------|------|--------|--------------|-------------------|-------|---------------|
-| **Linear Filters** |
-| Standard Kalman Filter | ✅ | ✅ | ✅ | ✅ | ✅ | All |
-| Information Filter | ✅ | ✅ | ⚠️ | ✅ | ✅ | MATLAB |
-| Square-root KF | ❌ | ✅ | ✅ | ✅ | ✅ | C++ |
-| UD Factorized KF | ❌ | ✅ | ✅ | ⚠️ | ✅ | MATLAB |
-| **Non-linear Filters** |
-| Extended KF | ✅ | ✅ | ✅ | ✅ | ✅ | All |
-| Unscented KF | ✅ | ✅ | ⚠️ | ✅ | ✅ | FilterPy |
-| Cubature KF | ✅ | ✅ | ❌ | ✅ | ✅ | MATLAB |
-| Particle Filter | ✅ | ✅ | ✅ | ✅ | ✅ | All |
-| Ensemble KF | ✅ | ✅ | ⚠️ | ✅ | ✅ | Julia |
-| **Smoothers** |
-| RTS Smoother | ❌ | ✅ | ✅ | ✅ | ✅ | MATLAB |
-| Two-filter Smoother | ❌ | ✅ | ⚠️ | ✅ | ⚠️ | MATLAB |
-| Fixed-interval | ❌ | ✅ | ✅ | ✅ | ✅ | C++ |
-| Fixed-lag | ❌ | ✅ | ⚠️ | ✅ | ⚠️ | MATLAB |
+✅ yes, ◐ partly, ❌ no, "not listed": not in the project's documentation as read for this review. FilterPy, pykalman and the C, C++ and Java libraries were checked against their installed or downloaded source. The other rows come from each project's documentation and were not run here.
 
-### Advanced Features
+### Performance
 
-| Feature | Ours | MATLAB | C++ | Python | Julia | Best-in-Class |
-|---------|------|--------|-----|--------|-------|---------------|
-| **Numerical Stability** |
-| Joseph Form | ✅ linear KF | ✅ | ✅ | ⚠️ | ✅ | C++ |
-| Symmetry Enforcement | ✅ | ✅ | ✅ | ✅ | ✅ | All |
-| Condition Monitoring | ✅ | ✅ | ⚠️ | ⚠️ | ✅ | MATLAB |
-| Adaptive Regularization | ⚠️ | ✅ | ⚠️ | ❌ | ⚠️ | MATLAB |
-| **Performance** |
-| SIMD Support | ⚠️ | ✅ | ✅ | ❌ | ✅ | C++ |
-| GPU Acceleration | ❌ | ✅ | ✅ | ⚠️ | ✅ | MATLAB |
-| Sparse Matrix | ✅ | ✅ | ✅ | ⚠️ | ✅ | C++ |
-| Static Allocation | ⚠️ linear KF only | ⚠️ | ✅ | ❌ | ⚠️ | C++ |
-| **Developer Experience** |
-| Builder Pattern | ✅ | ❌ | ⚠️ | ❌ | ❌ | Ours |
-| Type Safety | ✅ | ❌ | ✅ | ❌ | ⚠️ | Rust/C++ |
-| Comprehensive Docs | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | FilterPy |
-| Interactive Examples | ✅ | ✅ | ❌ | ✅ | ✅ | MATLAB |
-| **Production Features** |
-| Logging Support | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | Ours |
-| Prometheus Metrics | ✅ | ❌ | ❌ | ❌ | ❌ | Ours |
-| Error Recovery | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | Ours/MATLAB |
-| Cross-validation Tests | ✅ | ✅ | ⚠️ | ✅ | ⚠️ | FilterPy |
+#### Setup
 
-Legend: ✅ Full support | ⚠️ Partial/Limited | ❌ Not available
+- Same model, sizes and machine as the Rust benchmarks above: constant velocity, n = 4, 12 and 32, Q = 10⁻³·I, R = 0.1·I, P₀ = I, dt = 0.1, every measurement 1.0, f64 throughout, and UKF parameters α = 0.1, β = 2, κ = 0. One iteration is one predict and one update.
+- Timing outside Rust: a 0.5 s warm-up (2 s for Java), then 40 samples of about 50 ms each; the cell is the median time per iteration, and the mean of two runs. For Java it is the median of four JVM runs, because the first run was up to 1.9 times slower. The Rust cells are the criterion means from the tables above. The two methods agree closely for steady loops like these, but they are not identical.
+- Toolchains: g++ 13.3 with `-O3 -DNDEBUG` and no `-march=native` (Rust was also built for generic x86-64), Eigen 3.4.0, OpenCV 4.6.0 (Ubuntu package), mherb/kalman at commit 9f40c2f, TinyEKF at commit ba0d2a9, Python 3.13 with NumPy 2.5.3 (OpenBLAS 0.3.34), FilterPy 2.0.0, pykalman 0.11.2, OpenJDK 21.0.13 with commons-math3 3.6.1.
+- The EKF rows of mherb/kalman and TinyEKF also serve as their linear filters, because neither has a separate linear KF.
+- Agreement check: after 200 steps of the same measurement sequence, OpenCV, mherb/kalman (EKF and UKF), TinyEKF, FilterPy (KF, EKF and UKF), pykalman and Commons Math all end with the same state as the Rust crates, to six significant digits, and the same covariance, except mherb/kalman's UKF. Its covariance is larger by exactly Q, which suggests it adds the process noise at a different point in the cycle.
 
-## Performance Benchmarks
+#### Results
 
-### Rust crates
+Time per predict + update, lower is better. The factor in brackets is relative to the fastest library in that column, across all languages.
 
-Measured; see [Performance](#performance) under the Rust ecosystem comparison for the setup, the results and what was not measured.
+#### Linear Kalman filter
 
-### Other languages
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 553 ns (8.9×) | 3.72 µs (3.1×) | 41.9 µs (3.2×) |
+| Fastest Rust crate | 62 ns, kfilter (fastest) | 1.19 µs, smelly static (fastest) | 13.0 µs, smelly dynamic (fastest) |
+| OpenCV `cv::KalmanFilter` (C++) | 2.56 µs (40.9×) | 4.54 µs (3.8×) | 28.6 µs (2.2×) |
+| Apache Commons Math (Java) | 1.79 µs (28.7×) | 10.3 µs (8.7×) | 96.2 µs (7.4×) |
+| FilterPy (Python) | 15.2 µs (244×) | 17.0 µs (14.2×) | 30.6 µs (2.4×) |
+| pykalman (Python) | 219 µs (3501×) | 220 µs (185×) | 233 µs (18.0×) |
 
-Cross-language benchmarks have not been run. The expectations below are from the January 2025 review and are based on general language characteristics, not measurements. The Rust row has been corrected: measured against other Rust crates, this crate is 1.7 to 9 times slower than the fastest one, so it should not be expected to match C++.
+#### Extended Kalman filter
 
-| Language | Expected Performance | Memory Model | Notes |
-|----------|---------------------|--------------|-------|
-| C++ | Excellent | Manual/Stack | Baseline for embedded systems |
-| **Rust (Ours)** | Not measured against C++ | Ownership/heap (`Vec`) | Allocates in every predict and update step; slower than the fastest Rust crates |
-| Julia | Very Good | GC/JIT | JIT compilation provides optimization |
-| Go | Good | GC | Concurrent GC may add latency |
-| Java | Good | GC/JVM | JIT can optimize hot paths |
-| MATLAB | Moderate | Interpreted | Vectorization helps performance |
-| Python | Poor | Interpreted/GC | NumPy helps but still slowest |
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 595 ns (9.0×) | 3.73 µs (3.0×) | 42.3 µs (3.2×) |
+| Fastest Rust crate | 71 ns, kfilter (1.1×) | 1.23 µs, smelly static (fastest) | 13.0 µs, smelly dynamic (fastest) |
+| mherb/kalman (C++, Eigen) | 66 ns (fastest) | 2.81 µs (2.3×) | 35.4 µs (2.7×) |
+| TinyEKF (C) | 86 ns (1.3×) | 1.25 µs (1.0×) | 36.4 µs (2.8×) |
+| FilterPy (Python) | 18.0 µs (273×) | 19.1 µs (15.6×) | 29.4 µs (2.3×) |
 
-### Benchmarks TODO
+#### Unscented Kalman filter
 
-To compare with other languages, we need to:
-1. Implement common benchmark scenarios across libraries
-2. Run on same hardware with same datasets
-3. Measure actual timings for predict/update cycles
-4. Profile memory usage patterns
-5. Test scaling behavior with dimension size
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 1.68 µs (10.7×) | 8.75 µs (2.6×) | 73.9 µs (1.7×) |
+| Fastest Rust crate | 308 ns, smelly static (2.0×) | 3.91 µs, kfilter (1.2×) | 43.3 µs, smelly dynamic (fastest) |
+| mherb/kalman (C++, Eigen) | 157 ns (fastest) | 3.36 µs (fastest) | 43.9 µs (1.0×) |
+| FilterPy (Python) | 107 µs (680×) | 214 µs (63.7×) | 528 µs (12.2×) |
 
-The comparison with other Rust crates has been done (see above). The comparison with libraries in other languages has not.
+#### Not measured
 
-## Unique Innovations by Implementation
+- Julia (LowLevelParticleFilters.jl): Julia could not be installed in the benchmark environment, so it was not run.
+- MATLAB: needs a licence, so it was not run.
+- dynamax: not run. It targets JAX's compiled, batched inference, so timing single predict and update steps from Python would not reflect how it is meant to be used.
+- R (KFAS): R was not available in the benchmark environment.
+- FilterPy's CKF, EnKF, information and square-root filters, and every smoother: not timed.
 
-### MATLAB Innovations
-- **Automatic Tuning**: Parameter estimation via ML
-- **Symbolic Jacobians**: Automatic differentiation
-- **Sensor Fusion Toolbox**: Integrated IMU/GPS/Vision fusion
-- **Code Generation**: C/C++ code generation for embedded
+#### Reading the numbers
 
-### C++ (OpenCV/BFL) Innovations  
-- **Template Metaprogramming**: Zero-cost abstractions
-- **SIMD Vectorization**: AVX/SSE optimizations
-- **Real-time Guarantees**: Deterministic execution
-- **Minimal Dependencies**: Suitable for embedded
+- mherb/kalman and TinyEKF use compile-time sizes and the `P − KHP` covariance update, like the fastest Rust crates, and land in the same range.
+- OpenCV and Commons Math allocate matrices in every call, so their fixed overhead dominates at small sizes. Python libraries pay roughly 15 µs of interpreter and NumPy overhead per step, which is why FilterPy is slow at n = 4 but competitive at n = 32.
+- Only pykalman's step-by-step `filter_update` was timed; its batch `filter` method over a whole sequence was not.
 
-### Python (FilterPy) Innovations
-- **Educational Focus**: Companion book and tutorials
-- **Visualization Tools**: Built-in plotting utilities
-- **Flexible API**: Multiple update strategies
-- **Cross-validation**: Extensive test datasets
-
-### Julia Innovations
-- **Multiple Dispatch**: Elegant API design
-- **Automatic Differentiation**: ForwardDiff.jl integration
-- **GPU Support**: CUDA.jl integration
-- **Probabilistic Programming**: Turing.jl compatibility
-
-### Our Rust Implementation Innovations
+## Our Rust Implementation Innovations
 - **Comprehensive Variant Coverage**: 7 filter types in one library
 - **Production Observability**: Built-in logging and Prometheus metrics
 - **Builder Pattern**: Dimension validation at build time
@@ -413,7 +368,7 @@ Our Kalman filter implementation offers the widest range of filter types in the 
 2. Implement RTS smoother (highest demand)
 3. Add square-root forms for numerical stability
 4. Create migration guides from other libraries
-5. ✅ Publish benchmarks vs Rust competitors (cross-language benchmarks still to do)
+5. ✅ Publish benchmarks vs competitors in Rust, C, C++, Java and Python (Julia and MATLAB still to do)
 
 ### Success Metrics
 - Become the most downloaded Kalman filter crate on crates.io
@@ -423,8 +378,8 @@ Our Kalman filter implementation offers the widest range of filter types in the 
 - Zero safety issues reported
 
 ---
-*Document Version: 1.1.0*  
-*Last Updated: 2026-12-06 (Rust ecosystem comparison); January 2025 (other languages)*  
+*Document Version: 1.2.0*  
+*Last Updated: 2026-12-06*  
 *Next Review: Q2 2025*
 
 [adskalman]: https://crates.io/crates/adskalman
@@ -443,3 +398,14 @@ Our Kalman filter implementation offers the widest range of filter types in the 
 [solow-statespace]: https://crates.io/crates/solow-statespace
 [filter]: https://crates.io/crates/filter
 [linearkalman]: https://crates.io/crates/linearkalman
+
+[FilterPy]: https://pypi.org/project/filterpy/
+[pykalman]: https://pypi.org/project/pykalman/
+[dynamax]: https://github.com/probml/dynamax
+[OpenCV]: https://docs.opencv.org/4.x/dd/d6a/classcv_1_1KalmanFilter.html
+[mherb/kalman]: https://github.com/mherb/kalman
+[TinyEKF]: https://github.com/simondlevy/TinyEKF
+[Apache Commons Math]: https://commons.apache.org/proper/commons-math/
+[LowLevelParticleFilters.jl]: https://github.com/baggepinnen/LowLevelParticleFilters.jl
+[Sensor Fusion and Tracking Toolbox]: https://www.mathworks.com/help/fusion/
+[KFAS]: https://cran.r-project.org/package=KFAS
