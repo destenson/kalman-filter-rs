@@ -14,6 +14,8 @@ The Joseph form is evaluated without forming `A`: `A P = P - K (H P)`, then `(A 
 
 `spd_inverse` restricts each forward-solve row operation to the columns that can be non-zero, then runs the ordinary backward solve. Every skipped term subtracts a product with an exact `+0` from an entry that is still its initial value, so the result is bit-for-bit the same as the full solve; `spd_inverse_matches_the_full_cholesky_solve_bit_for_bit` pins that.
 
+`InformationFilter::predict` forms `F P Fᵀ + Q` with the shared `propagate_covariance` kernel instead of its own loops over the full matrix: the upper triangle only, mirrored, and through matrixmultiply from `n = 8`. The predicted covariance is exactly symmetric and differs from the old loops by about one unit in the last place; its inverse differs by up to the inversion's own error bound, about the condition number times machine epsilon. Predict is 20% faster at `n = 12` and 36% faster at `n = 32`.
+
 Measured on a 4-core x86_64 VM, release build, `m = n/2`: the checked update is 13-23% faster for `n` from 12 to 32 in `f64` and `f32` (for example 13.7 µs to 10.5 µs at `n = 32`, `f64`), and up to 33% faster when `m` is much smaller than `n`. A full `KalmanFilter` predict and update cycle is 10-21% faster. `spd_inverse` gains up to 14% at `n >= 16`. At `n = 4` the differences are within the measurement noise.
 
 ## Alternatives considered
@@ -26,4 +28,4 @@ Restricting the backward solve of `spd_inverse` to the upper triangle needs entr
 
 ## Consequences
 
-The checked update's covariance differs from the previous release in the last bits; every test, including the ill-conditioned PSD tests, holds unchanged. The fast update and the predict are untouched. Small-dimension cost is unchanged, so fixed overhead (allocation per call, the PSD check) now dominates at `n <= 8`.
+The checked update's covariance differs from the previous release in the last bits; every test, including the ill-conditioned PSD tests, holds unchanged. The fast update and the linear predict are untouched. Small-dimension cost is unchanged, so fixed overhead (allocation per call, the PSD check) now dominates at `n <= 8`.

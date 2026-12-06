@@ -3,7 +3,7 @@
 
 use crate::prelude::*;
 
-use crate::kernels::spd_inverse;
+use crate::kernels::{propagate_covariance, spd_inverse};
 use crate::linalg::{axpy, dot_from};
 
 use crate::information::InformationForm;
@@ -290,28 +290,13 @@ impl<T: KalmanScalar> InformationFilter<T> {
             state_norm(&prior_state)
         );
 
-        // Step 2: Compute F·P·F^T + Q
-        // First compute F·P
-        let mut FP = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut FP[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(out_i, self.F[i * n + k], &P_prev[k * n..(k + 1) * n]);
-            }
-        }
-
-        // Then compute F·P·F^T + Q
-        let mut P_pred = self.Q.clone();
-        for i in 0..n {
-            let a_i = &FP[i * n..(i + 1) * n];
-            for j in 0..n {
-                let ij = i * n + j;
-                P_pred[ij] = dot_from(P_pred[ij], a_i, &self.F[j * n..(j + 1) * n]);
-            }
-        }
+        // Step 2: P_pred = F·P·F^T + Q, exactly symmetric.
+        let mut buf = vec![T::zero(); 2 * n * n];
+        let (FP, P_pred) = buf.split_at_mut(n * n);
+        propagate_covariance(&self.F, &P_prev, &self.Q, n, FP, P_pred);
 
         // Step 3: Y_k|k-1 = P_pred^-1
-        let Y_pred = spd_inverse(&P_pred, n, "predicted covariance")?;
+        let Y_pred = spd_inverse(P_pred, n, "predicted covariance")?;
 
         // Step 4: Compute y_k|k-1 = Y_k|k-1·F·Y_k-1^-1·y_k-1
         // The previous state x_k-1 = Y_k-1^-1·y_k-1 was recovered above.
