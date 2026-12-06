@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with the leading libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run here, it was benchmarked on the same machine with the same model and sizes; everything else is marked as not measured.
+This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with the leading libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run, it was benchmarked with the same model and sizes on one of two machines. Each set of tables names its machine and includes `kalman_filters` measured on that machine, so ratios are only compared within one machine. Everything else is marked as not measured.
 
 Last updated 2026-12-06, for `kalman_filters` 1.1.1.
 
@@ -226,12 +226,56 @@ Time per predict + update, lower is better. The factor in brackets is relative t
 | mherb/kalman (C++, Eigen) | 157 ns (fastest) | 3.36 µs (fastest) | 43.9 µs (1.0×) |
 | FilterPy (Python) | 107 µs (680×) | 214 µs (63.7×) | 528 µs (12.2×) |
 
+#### Julia, Octave and R, measured on a workstation
+
+These were measured on a different machine from every table above, so they get their own tables. The reference row is `kalman_filters` re-run on the same machine with the same timing loop, and the factor in brackets is relative to it: below 1× means faster than `kalman_filters`.
+
+- Machine: AMD Ryzen Threadripper PRO 3955WX (16 cores), x86-64 Linux. Every process was pinned to one core with `taskset`, and the BLAS libraries of Julia and Octave were limited to one thread.
+- Model, sizes, f64 and UKF parameters as in the setup above. Timing: a 0.5 s warm-up, then 40 samples of about 50 ms each; the cell is the median time per iteration, and the mean of two runs. The two runs agreed within 5% on every cell.
+- Reference: `kalman_filters` 1.1.1 from crates.io with default features, Rust 1.97.1, timed by a plain loop with the same warm-up and sampling instead of criterion.
+- Julia 1.13.4 with [LowLevelParticleFilters.jl] 3.40.0 and StaticArrays 1.9.26, calling `predict!` then `correct!`. It was run twice: with ordinary `Matrix` arrays, and with `SMatrix` static arrays (sizes fixed at compile time) at n = 4 and 12. Static arrays were not run at n = 32, where StaticArrays' own guidance is to use ordinary arrays. The EKF is given constant Jacobian functions, so no automatic differentiation is timed. Its linear update is `(I − KH)P`, symmetrised, and each update also computes the measurement log-likelihood.
+- LowLevelParticleFilters.jl 3.40.0's UKF throws at n = 12 and 32 with these parameters: for more than 8 states, with a negative centre weight (which α = 0.1 gives), its covariance routine scales an immutable static matrix in place. The UKF cells at n = 12 and 32 pass a copy of the library's own covariance routine with only that product made mutable, through the filter's `state_cov` and `cov` options.
+- GNU Octave 8.4.0. Octave's control package only designs steady-state gains (`kalman`, `dlqe`), so the Octave rows are a hand-written predict and update loop, not a library: Cholesky-based gain, `(I − KH)P` symmetrised for the KF and EKF, and `P − KSKᵀ` for the UKF. They show what a straightforward Octave script costs, not what MATLAB's tracking filters cost.
+- R 4.3.3 with [FKF] 0.2.6, [KFAS] 1.6.0 and [dlm] 1.1.6.1, linear filter only; none of them offers an EKF or UKF. All three filter a whole series per call and have no single predict-and-update step, so each sample times one call over 200 measurements and the cell is that time divided by 200. KFAS was called through `KFS` with smoothing off.
+- Agreement check: after 200 steps, every Julia, Octave and R filter ends with the same state and covariance as `kalman_filters` to six significant digits.
+
+Linear Kalman filter:
+
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 1.02 µs | 4.76 µs | 59.9 µs |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 206 ns (0.20×) | 1.54 µs (0.32×) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.41 µs (2.4×) | 5.17 µs (1.1×) | 25.9 µs (0.43×) |
+| FKF (R, per step of a 200-step call) | 1.78 µs (1.8×) | 4.01 µs (0.84×) | 19.3 µs (0.32×) |
+| KFAS (R, per step of a 200-step call) | 3.30 µs (3.2×) | 6.58 µs (1.4×) | 30.1 µs (0.50×) |
+| dlm (R, per step of a 200-step call) | 7.42 µs (7.3×) | 37.2 µs (7.8×) | 274 µs (4.6×) |
+| Hand-written loop (Octave) | 39.6 µs (39×) | 47.3 µs (9.9×) | 69.7 µs (1.2×) |
+
+Extended Kalman filter:
+
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 1.08 µs | 5.23 µs | 63.0 µs |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 264 ns (0.24×) | 2.40 µs (0.46×) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.36 µs (2.2×) | 5.27 µs (1.0×) | 27.4 µs (0.43×) |
+| Hand-written loop (Octave) | 47.7 µs (44×) | 56.5 µs (11×) | 79.6 µs (1.3×) |
+
+Unscented Kalman filter:
+
+| Library | n = 4 | n = 12 | n = 32 |
+|---|---:|---:|---:|
+| **kalman_filters** 1.1.1 (Rust) | 2.49 µs | 11.1 µs | 90.3 µs |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 554 ns (0.22×) | 11.1 µs (1.0×) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 1.48 µs (0.59×) | 13.9 µs (1.2×) | 70.7 µs (0.78×) |
+| Hand-written loop (Octave) | 91.5 µs (37×) | 116 µs (10×) | 166 µs (1.8×) |
+
+On this machine `kalman_filters` itself took between 1.2 and 1.8 times as long as on the virtual machine above, so absolute times from the two sets of tables should not be compared.
+
 #### Not measured
 
-- Julia (LowLevelParticleFilters.jl): Julia could not be installed in the benchmark environment, so it was not run.
 - MATLAB: needs a licence, so it was not run.
 - dynamax: not run. It targets JAX's compiled, batched inference, so timing single predict and update steps from Python would not reflect how it is meant to be used.
-- R (KFAS): R was not available in the benchmark environment.
+- R: no EKF or UKF was timed, because none of the R packages above offers one.
 - FilterPy's CKF, EnKF, information and square-root filters, and every smoother: not timed.
 
 #### Reading the numbers
@@ -368,7 +412,7 @@ Our Kalman filter implementation offers the widest range of filter types in the 
 2. Implement RTS smoother (highest demand)
 3. Add square-root forms for numerical stability
 4. Create migration guides from other libraries
-5. ✅ Publish benchmarks vs competitors in Rust, C, C++, Java and Python (Julia and MATLAB still to do)
+5. ✅ Publish benchmarks vs competitors in Rust, C, C++, Java, Python, Julia, Octave and R (MATLAB not run: needs a licence)
 
 ### Success Metrics
 - Become the most downloaded Kalman filter crate on crates.io
@@ -409,3 +453,5 @@ Our Kalman filter implementation offers the widest range of filter types in the 
 [LowLevelParticleFilters.jl]: https://github.com/baggepinnen/LowLevelParticleFilters.jl
 [Sensor Fusion and Tracking Toolbox]: https://www.mathworks.com/help/fusion/
 [KFAS]: https://cran.r-project.org/package=KFAS
+[FKF]: https://cran.r-project.org/package=FKF
+[dlm]: https://cran.r-project.org/package=dlm
