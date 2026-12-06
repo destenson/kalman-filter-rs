@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 
-use crate::kernels::spd_inverse;
+use crate::kernels::{propagate_covariance, spd_inverse};
 use crate::linalg::{axpy, dot_from};
 
 use crate::information::{InformationForm, InformationState};
@@ -151,27 +151,14 @@ where
         // Step 4: Compute predicted information matrix
         // Y_k|k-1 = (F·Y_k-1^-1·F^T + Q)^-1
 
-        // P_k-1 = Y_k-1^-1 was recovered in step 1.
-        // Compute F·P·F^T + Q
-        let mut FP = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut FP[i * n..(i + 1) * n];
-            for k in 0..n {
-                axpy(out_i, F[i * n + k], &P_prev[k * n..(k + 1) * n]);
-            }
-        }
-
-        let mut P_pred = self.Q.clone();
-        for i in 0..n {
-            let a_i = &FP[i * n..(i + 1) * n];
-            for j in 0..n {
-                let ij = i * n + j;
-                P_pred[ij] = dot_from(P_pred[ij], a_i, &F[j * n..(j + 1) * n]);
-            }
-        }
+        // P_k-1 = Y_k-1^-1 was recovered in step 1. P_pred = F·P·F^T + Q,
+        // exactly symmetric.
+        let mut buf = vec![T::zero(); 2 * n * n];
+        let (FP, P_pred) = buf.split_at_mut(n * n);
+        propagate_covariance(&F, &P_prev, &self.Q, n, FP, P_pred);
 
         // Y_k|k-1 = P_pred^-1
-        let Y_pred = spd_inverse(&P_pred, n, "predicted covariance")?;
+        let Y_pred = spd_inverse(P_pred, n, "predicted covariance")?;
 
         // Step 5: Compute predicted information vector
         // y_k|k-1 = Y_k|k-1·x_pred
