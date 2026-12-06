@@ -80,7 +80,7 @@ fn test_kf_measurement_outlier_detection() {
         KalmanFilter::<f64>::try_new(1, 1, &[5.0], &[1.0], &[1.0], &[0.01], &[1.0], &r).unwrap();
 
     let true_value = 5.0;
-    let measurements = vec![
+    let measurements = [
         5.1, 4.9, 5.05, 4.95, 100.0, // <- outlier
         5.0, 5.1, 4.9, -50.0, // <- outlier
         5.05, 4.95, 5.0,
