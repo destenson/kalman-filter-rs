@@ -83,6 +83,9 @@ pub mod logging;
 #[cfg(feature = "prometheus-metrics")]
 pub mod metrics;
 
+#[cfg(feature = "opencv")]
+pub mod opencv;
+
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub mod particle;
 pub mod scented;

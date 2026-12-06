@@ -5,6 +5,8 @@
 ### Added
 
 - `UpdateOptions` chooses the numerical safeguards of an update for `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter`. Each filter stores its options in a new `update_options` field, which plain `update` uses. Set them with `update_options(..)` on `KalmanFilterBuilder` and `ExtendedKalmanFilterBuilder`, or `with_update_options(..)` on `StaticKalmanFilter`. `update_with(measurement, options)` overrides them for one call, in either direction. The default, `UpdateOptions::checked()`, is unchanged: the Joseph-form covariance update and a check that the new covariance is PSD to working precision. `UpdateOptions::fast()` uses `P = P - K(HP)` (kept exactly symmetric) and skips the PSD check. It is faster, but on ill-conditioned models the covariance can become indefinite without an error. Non-finite results are still rejected. The default is planned to become `fast()` in a future major release.
+- With the `opencv` feature, the new `kalman_filters::opencv` module converts between OpenCV `Mat`s and the crate's row-major `Vec<T>` matrices (`mat_from_slice` and `mat_to_vec`, for `f32` and `f64`), and `KalmanFilterBuilder::from_opencv(&cv_kalman_filter)` starts a builder from a configured `cv::KalmanFilter`, copying its state, covariance, transition, process noise, measurement and measurement noise matrices. Errors are returned as `opencv::Error`: a `Mat` of the wrong element type, a non-continuous `Mat`, or a `cv::KalmanFilter` with a control matrix. Before this, the feature compiled the `opencv` crate but nothing used it.
+- `benches/opencv_comparison.rs` (needs the `opencv` feature) times `KalmanFilter` against `cv::KalmanFilter` on the docs/SOTA.md constant-velocity model.
 
 ### Changed behaviour
 
@@ -12,6 +14,7 @@
 
 ### Changed
 
+- The `opencv` feature uses `opencv` 0.102 (was 0.95), which needs Rust 1.88. The crate's minimum Rust version stays 1.87 for every build without the `opencv` feature.
 - `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` compute the n x n products of predict and update with the `matrixmultiply` crate (a new dependency, `no_std`-compatible) when n is 8 or more. For n = 32, a predict + update cycle takes about half the time. Results for n >= 8 change in the last digits. Smaller filters and other scalar types keep the previous loops and give identical results.
 - `StaticKalmanFilter` is about 1.8x faster again (275 to 152 ns per predict + update at n = 4): its predict and update use copies of the shared kernels specialised to its compile-time dimensions, and switch to `matrixmultiply` from n = 16.
 - `KalmanFilter` allocates once per predict and once per update (3 allocations per cycle instead of 11), and the extended filter's update allocates once instead of seven times.

@@ -177,6 +177,8 @@ These need `std`, and turn it on when enabled:
 | `prometheus-metrics` | `prometheus-client` needs `std`, and the metrics use `std` timers and statics |
 | `tracing-subscriber` | `tracing-subscriber` needs `std` |
 
+The `opencv` feature also needs Rust 1.88 or newer, because the `opencv` crate does; every other build needs Rust 1.87.
+
 The particle and ensemble filters (they draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
 
 Turning off the default features without turning on `libm` still builds with the standard library, with every filter available, as in 1.0.
@@ -187,7 +189,6 @@ The following features are declared for planned work but **do not change any beh
 |---------|---------|
 | `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
 | `serde` | Serialization of filter state |
-| `opencv` | OpenCV integration for computer vision |
 | `alloc` | Allocation-only (no `std`) builds |
 
 ## Advanced Usage
