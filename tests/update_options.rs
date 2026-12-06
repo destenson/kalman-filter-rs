@@ -2,7 +2,8 @@
 //! form agrees with Joseph on a benign model, and turning the PSD check off
 //! accepts what the check would reject.
 
-use kalman_filters::{KalmanError, KalmanFilter, UpdateOptions};
+use kalman_filters::filter::KalmanFilter;
+use kalman_filters::{KalmanError, UpdateOptions};
 
 fn cv() -> KalmanFilter<f64> {
     KalmanFilter::initialize(

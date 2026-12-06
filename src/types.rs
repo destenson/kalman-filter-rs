@@ -9,7 +9,7 @@ use num_traits::Float;
 pub use crate::error::{KalmanError, KalmanResult};
 
 /// Numerical safeguards of a linear measurement update, chosen per call with
-/// [`KalmanFilter::update_with`](crate::KalmanFilter::update_with),
+/// [`KalmanFilter::update_with`](crate::filter::KalmanFilter::update_with),
 /// `StaticKalmanFilter::update_with` and
 /// [`ExtendedKalmanFilter::update_with`](crate::ExtendedKalmanFilter::update_with).
 ///

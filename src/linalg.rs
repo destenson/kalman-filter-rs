@@ -94,7 +94,7 @@ pub(crate) fn gemm<T: KalmanScalar>(
     c: &mut [T],
 ) -> bool {
     use core::any::TypeId;
-    if !a.covers(m, k) || !b.covers(k, n) || m.checked_mul(n).map_or(true, |len| len > c.len()) {
+    if !a.covers(m, k) || !b.covers(k, n) || m.checked_mul(n).is_none_or(|len| len > c.len()) {
         return false;
     }
     let (rsa, csa) = (a.rs as isize, a.cs as isize);

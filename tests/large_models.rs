@@ -1,7 +1,8 @@
 //! Models with n >= 8, where the filters use the blocked matrix multiply, agree
 //! with a naive reference implementation of the same equations.
 
-use kalman_filters::{KalmanFilter, UpdateOptions};
+use kalman_filters::filter::KalmanFilter;
+use kalman_filters::UpdateOptions;
 
 struct Rng(u64);
 impl Rng {
@@ -95,16 +96,16 @@ fn reference_step(md: &Model, x: &mut Vec<f64>, p: &mut Vec<f64>, z: &[f64], jos
     *x = mul(&md.f, x, n, n, 1);
     let fp = mul(&md.f, p, n, n, n);
     *p = mul(&fp, &transpose(&md.f, n, n), n, n, n);
-    for i in 0..n * n {
-        p[i] += md.q[i];
+    for (pi, qi) in p.iter_mut().zip(&md.q) {
+        *pi += qi;
     }
     let hx = mul(&md.h, x, m, n, 1);
     let y: Vec<f64> = z.iter().zip(&hx).map(|(a, b)| a - b).collect();
     let ht = transpose(&md.h, m, n);
     let pht = mul(p, &ht, n, n, m);
     let mut s = mul(&md.h, &pht, m, n, m);
-    for i in 0..m * m {
-        s[i] += md.r[i];
+    for (si, ri) in s.iter_mut().zip(&md.r) {
+        *si += ri;
     }
     let k = mul(&pht, &inverse(&s, m), n, m, m);
     let ky = mul(&k, &y, n, m, 1);
