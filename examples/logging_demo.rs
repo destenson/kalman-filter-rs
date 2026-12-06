@@ -17,7 +17,9 @@
 //! cargo run --example logging_demo --features tracing-subscriber
 //! ```
 
-use kalman_filters::{ExtendedKalmanFilter, KalmanFilterBuilder, NonlinearSystem};
+use kalman_filters::{
+    ExtendedKalmanFilter, ExtendedKalmanFilterBuilder, KalmanFilterBuilder, NonlinearSystem,
+};
 use log::{debug, info, warn};
 
 #[cfg(feature = "tracing-subscriber")]
@@ -127,21 +129,21 @@ fn demo_extended_kf() {
 
     let system = PendulumSystem { g: 9.81, l: 1.0 };
 
-    let mut ekf: ExtendedKalmanFilter<f64, PendulumSystem> = ExtendedKalmanFilter::new(
-        system,
-        vec![0.1, 0.0], // initial state [angle, angular_velocity]
-        vec![
-            0.01, 0.0, // initial covariance
-            0.0, 0.01,
-        ],
-        vec![
-            0.001, 0.0, // process noise
-            0.0, 0.001,
-        ],
-        vec![0.1], // measurement noise
-        0.01,      // dt
-    )
-    .unwrap();
+    let mut ekf: ExtendedKalmanFilter<f64, PendulumSystem> =
+        ExtendedKalmanFilterBuilder::new(system)
+            .initial_state(vec![0.1, 0.0]) // [angle, angular_velocity]
+            .initial_covariance(vec![
+                0.01, 0.0, //
+                0.0, 0.01,
+            ])
+            .process_noise(vec![
+                0.001, 0.0, //
+                0.0, 0.001,
+            ])
+            .measurement_noise(vec![0.1])
+            .dt(0.01)
+            .build()
+            .unwrap();
 
     debug!("Running EKF predict/update cycle");
 

@@ -257,7 +257,7 @@ fn multi_rate_example() {
         let time_ms = (time * 1000.0) as u32;
 
         // GPS updates every 1000ms
-        if time_ms % 1000 == 0 {
+        if time_ms.is_multiple_of(1000) {
             let H = vec![
                 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, // x
                 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, // y
@@ -271,7 +271,7 @@ fn multi_rate_example() {
         }
 
         // IMU updates every 10ms (100 Hz)
-        if time_ms % 10 == 0 {
+        if time_ms.is_multiple_of(10) {
             // IMU measures acceleration (affects velocity)
             let H = vec![
                 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, // vx
@@ -284,7 +284,7 @@ fn multi_rate_example() {
         }
 
         // Camera updates every 100ms (10 Hz)
-        if time_ms % 100 == 0 {
+        if time_ms.is_multiple_of(100) {
             let H = vec![
                 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, // x
                 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, // y

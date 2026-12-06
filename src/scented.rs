@@ -353,6 +353,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ckf_basic() {
         let system = NonlinearSystem2D;
 
@@ -385,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ckf_weight() {
         let system = NonlinearSystem2D;
 

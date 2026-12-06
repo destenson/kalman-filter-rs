@@ -117,7 +117,7 @@ impl<T: KalmanScalar> ConsensusAlgorithm<T> for AverageConsensus<T> {
         let mut new_states = HashMap::new();
         self.max_change = T::zero();
 
-        for (node_id, _) in local_states.iter() {
+        for node_id in local_states.keys() {
             let mut new_Y = vec![T::zero(); n * n];
             let mut new_y = vec![T::zero(); n];
 

@@ -27,7 +27,7 @@ fn test_static_convergence() {
     // Feed many measurements of the true value
     for _ in 0..50 {
         kf.predict().unwrap();
-        kf.update(&vec![true_value]).unwrap();
+        kf.update(&[true_value]).unwrap();
     }
 
     // Should converge to true value
@@ -77,7 +77,7 @@ fn test_constant_velocity_tracking() {
         kf.predict().unwrap();
 
         let true_position = true_velocity * (i as f64) * dt;
-        kf.update(&vec![true_position]).unwrap();
+        kf.update(&[true_position]).unwrap();
     }
 
     // Should estimate velocity correctly
@@ -101,7 +101,7 @@ fn test_covariance_positive_definite() {
 
     for _ in 0..100 {
         kf.predict().unwrap();
-        kf.update(&vec![0.0]).unwrap();
+        kf.update(&[0.0]).unwrap();
 
         // Check diagonal elements are positive
         assert!(
@@ -134,7 +134,7 @@ fn test_measurement_reduces_uncertainty() {
     kf.predict().unwrap();
     let p_after_predict = kf.covariance()[0];
 
-    kf.update(&vec![5.0]).unwrap();
+    kf.update(&[5.0]).unwrap();
     let p_after_update = kf.covariance()[0];
 
     // Measurement should reduce uncertainty
@@ -166,7 +166,7 @@ fn test_steady_state() {
 
     for i in 0..500 {
         kf.predict().unwrap();
-        kf.update(&vec![0.0]).unwrap();
+        kf.update(&[0.0]).unwrap();
 
         // Check if covariance has converged
         let max_diff = kf
@@ -206,7 +206,7 @@ fn test_numerical_stability() {
 
     for _ in 0..10 {
         kf.predict().unwrap();
-        let result = kf.update(&vec![1e-8]);
+        let result = kf.update(&[1e-8]);
 
         // It's OK if update fails with singular matrix for extreme values
         // The important thing is it doesn't panic or produce NaN
@@ -230,7 +230,7 @@ fn test_numerical_stability() {
     .unwrap();
 
     kf.predict().unwrap();
-    kf.update(&vec![1e10]).unwrap();
+    kf.update(&[1e10]).unwrap();
 
     assert!(!kf.state()[0].is_infinite(), "State became infinite");
 }
@@ -261,7 +261,7 @@ fn test_unobservable_state() {
     // Many updates with true state [0, 0]
     for _ in 0..100 {
         kf.predict().unwrap();
-        kf.update(&vec![0.0]).unwrap();
+        kf.update(&[0.0]).unwrap();
     }
 
     // First state should converge

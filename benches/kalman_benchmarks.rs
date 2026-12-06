@@ -1,7 +1,7 @@
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use kalman_filters::{
-    information::InformationFilter, ExtendedKalmanFilter, KalmanFilterBuilder, NonlinearSystem,
-    ParticleFilter, UnscentedKalmanFilter,
+    ExtendedKalmanFilterBuilder, InformationFilterBuilder, KalmanFilterBuilder, NonlinearSystem,
+    ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -24,14 +24,14 @@ fn bench_kalman_filter_operations(c: &mut Criterion) {
         // Benchmark predict step
         group.bench_with_input(BenchmarkId::new("predict", dim), &dim, |b, _| {
             b.iter(|| {
-                black_box(kf.predict());
+                kf.predict();
             });
         });
 
         // Benchmark update step
         group.bench_with_input(BenchmarkId::new("update", dim), &dim, |b, _| {
             b.iter(|| {
-                black_box(kf.update(black_box(&measurement)).unwrap());
+                kf.update(black_box(&measurement)).unwrap();
             });
         });
 
@@ -42,7 +42,7 @@ fn bench_kalman_filter_operations(c: &mut Criterion) {
             |b, _| {
                 b.iter(|| {
                     kf.predict();
-                    black_box(kf.update(black_box(&measurement)).unwrap());
+                    kf.update(black_box(&measurement)).unwrap();
                 });
             },
         );
@@ -88,78 +88,72 @@ fn bench_filter_variants(c: &mut Criterion) {
     group.bench_function("kalman_filters", |b| {
         b.iter(|| {
             kf.predict();
-            black_box(kf.update(black_box(&measurement)).unwrap());
+            kf.update(black_box(&measurement)).unwrap();
         });
     });
 
     // Extended Kalman Filter
     let system = TestNonlinearSystem::new(state_dim, measurement_dim);
-    let mut ekf = ExtendedKalmanFilter::new(
-        system,
-        vec![0.0; state_dim],
-        create_identity_matrix(state_dim),
-        create_identity_matrix(state_dim),
-        create_identity_matrix(measurement_dim),
-        0.01,
-    )
-    .unwrap();
+    let mut ekf = ExtendedKalmanFilterBuilder::new(system)
+        .initial_state(vec![0.0; state_dim])
+        .initial_covariance(create_identity_matrix(state_dim))
+        .process_noise(create_identity_matrix(state_dim))
+        .measurement_noise(create_identity_matrix(measurement_dim))
+        .dt(0.01)
+        .build()
+        .unwrap();
 
     group.bench_function("extended_kalman_filter", |b| {
         b.iter(|| {
             ekf.predict();
-            black_box(ekf.update(black_box(&measurement)).unwrap());
+            ekf.update(black_box(&measurement)).unwrap();
         });
     });
 
     // Unscented Kalman Filter
-    let mut ukf = UnscentedKalmanFilter::new(
-        TestNonlinearSystem::new(state_dim, measurement_dim),
-        vec![0.0; state_dim],
-        create_identity_matrix(state_dim),
-        create_identity_matrix(state_dim),
-        create_identity_matrix(measurement_dim),
-        0.01,
-    )
-    .unwrap();
+    let mut ukf =
+        UnscentedKalmanFilterBuilder::new(TestNonlinearSystem::new(state_dim, measurement_dim))
+            .initial_state(vec![0.0; state_dim])
+            .initial_covariance(create_identity_matrix(state_dim))
+            .process_noise(create_identity_matrix(state_dim))
+            .measurement_noise(create_identity_matrix(measurement_dim))
+            .dt(0.01)
+            .build()
+            .unwrap();
 
     group.bench_function("unscented_kalman_filter", |b| {
         b.iter(|| {
-            ukf.predict();
-            black_box(ukf.update(black_box(&measurement)).unwrap());
+            ukf.predict().unwrap();
+            ukf.update(black_box(&measurement)).unwrap();
         });
     });
 
     // Information Filter
-    let mut if_filter = InformationFilter::new(
-        state_dim,
-        measurement_dim,
-        vec![0.0; state_dim],
-        create_identity_matrix(state_dim),
-        create_identity_matrix(state_dim),
-        create_identity_matrix(state_dim),
-        create_identity_matrix(measurement_dim),
-        create_identity_matrix(measurement_dim),
-    )
-    .unwrap();
+    let mut if_filter = InformationFilterBuilder::new(state_dim, measurement_dim)
+        .initial_information(create_identity_matrix(state_dim), vec![0.0; state_dim])
+        .state_transition_matrix(create_identity_matrix(state_dim))
+        .process_noise(create_identity_matrix(state_dim))
+        .observation_matrix(create_observation_matrix(measurement_dim, state_dim))
+        .measurement_noise(create_identity_matrix(measurement_dim))
+        .build()
+        .unwrap();
 
     group.bench_function("information_filter", |b| {
         b.iter(|| {
-            if_filter.predict();
-            black_box(if_filter.update(black_box(&measurement)).unwrap());
+            if_filter.predict().unwrap();
+            if_filter.update(black_box(&measurement)).unwrap();
         });
     });
 
     // Particle Filter
-    let mut pf = ParticleFilter::new(
-        state_dim,
-        1000,                       // particles
-        vec![0.0; state_dim],       // initial mean
-        vec![1.0; state_dim],       // initial std
-        vec![0.1; state_dim],       // process noise std
-        vec![0.1; measurement_dim], // measurement noise std
-        0.01,                       // dt
-    )
-    .unwrap();
+    let mut pf = ParticleFilterBuilder::new(state_dim, 1000) // 1000 particles
+        .initial_mean(vec![0.0; state_dim])
+        .initial_std(vec![1.0; state_dim])
+        .process_noise_std(vec![0.1; state_dim])
+        .measurement_noise_std(vec![0.1; measurement_dim])
+        .dt(0.01)
+        .build()
+        .unwrap();
 
     group.bench_function("particle_filter_1000", |b| {
         b.iter(|| {
@@ -167,18 +161,16 @@ fn bench_filter_variants(c: &mut Criterion) {
                 // Simple random walk
                 state.iter().map(|&x| x + 0.01 * dt).collect()
             });
-            black_box(
-                pf.update(black_box(&measurement), |state, measurement| {
-                    // Gaussian likelihood function
-                    let mut likelihood = 1.0f64;
-                    for i in 0..measurement.len().min(state.len()) {
-                        let diff = state[i] - measurement[i];
-                        likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
-                    }
-                    likelihood
-                })
-                .unwrap(),
-            );
+            pf.update(black_box(&measurement), |state, measurement| {
+                // Gaussian likelihood function
+                let mut likelihood = 1.0f64;
+                for i in 0..measurement.len().min(state.len()) {
+                    let diff = state[i] - measurement[i];
+                    likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
+                }
+                likelihood
+            })
+            .unwrap();
         });
     });
 
@@ -206,7 +198,7 @@ fn bench_dimension_scaling(c: &mut Criterion) {
             &dim,
             |b, _| {
                 b.iter(|| {
-                    black_box(kf.predict());
+                    kf.predict();
                 });
             },
         );
@@ -216,7 +208,7 @@ fn bench_dimension_scaling(c: &mut Criterion) {
             &dim,
             |b, _| {
                 b.iter(|| {
-                    black_box(kf.update(black_box(&measurement)).unwrap());
+                    kf.update(black_box(&measurement)).unwrap();
                 });
             },
         );
@@ -234,33 +226,29 @@ fn bench_particle_scaling(c: &mut Criterion) {
     let measurement = vec![1.0; measurement_dim];
 
     for &count in &particle_counts {
-        let mut pf = ParticleFilter::new(
-            state_dim,
-            count,
-            vec![0.0; state_dim],       // initial mean
-            vec![1.0; state_dim],       // initial std
-            vec![0.1; state_dim],       // process noise std
-            vec![0.1; measurement_dim], // measurement noise std
-            0.01,                       // dt
-        )
-        .unwrap();
+        let mut pf = ParticleFilterBuilder::new(state_dim, count)
+            .initial_mean(vec![0.0; state_dim])
+            .initial_std(vec![1.0; state_dim])
+            .process_noise_std(vec![0.1; state_dim])
+            .measurement_noise_std(vec![0.1; measurement_dim])
+            .dt(0.01)
+            .build()
+            .unwrap();
 
         group.throughput(Throughput::Elements(count as u64));
         group.bench_with_input(BenchmarkId::new("particle_count", count), &count, |b, _| {
             b.iter(|| {
                 pf.predict(|state, dt| state.iter().map(|&x| x + 0.01 * dt).collect());
-                black_box(
-                    pf.update(black_box(&measurement), |state, measurement| {
-                        // Gaussian likelihood function
-                        let mut likelihood = 1.0f64;
-                        for i in 0..measurement.len().min(state.len()) {
-                            let diff = state[i] - measurement[i];
-                            likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
-                        }
-                        likelihood
-                    })
-                    .unwrap(),
-                );
+                pf.update(black_box(&measurement), |state, measurement| {
+                    // Gaussian likelihood function
+                    let mut likelihood = 1.0f64;
+                    for i in 0..measurement.len().min(state.len()) {
+                        let diff = state[i] - measurement[i];
+                        likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
+                    }
+                    likelihood
+                })
+                .unwrap();
             });
         });
     }
@@ -365,7 +353,7 @@ fn bench_real_world_scenarios(c: &mut Criterion) {
     group.bench_function("imu_fusion_6dof", |b| {
         b.iter(|| {
             imu_filter.predict();
-            black_box(imu_filter.update(black_box(&imu_measurement)).unwrap());
+            imu_filter.update(black_box(&imu_measurement)).unwrap();
         });
     });
 
@@ -376,7 +364,7 @@ fn bench_real_world_scenarios(c: &mut Criterion) {
     group.bench_function("gps_tracking_4d", |b| {
         b.iter(|| {
             gps_filter.predict();
-            black_box(gps_filter.update(black_box(&gps_measurement)).unwrap());
+            gps_filter.update(black_box(&gps_measurement)).unwrap();
         });
     });
 
@@ -387,7 +375,7 @@ fn bench_real_world_scenarios(c: &mut Criterion) {
     group.bench_function("radar_tracking_6d", |b| {
         b.iter(|| {
             radar_filter.predict();
-            black_box(radar_filter.update(black_box(&radar_measurement)).unwrap());
+            radar_filter.update(black_box(&radar_measurement)).unwrap();
         });
     });
 
@@ -448,7 +436,7 @@ fn bench_precision_comparison(c: &mut Criterion) {
     group.bench_function("f32_precision", |b| {
         b.iter(|| {
             kf_f32.predict();
-            black_box(kf_f32.update(black_box(&measurement_f32)).unwrap());
+            kf_f32.update(black_box(&measurement_f32)).unwrap();
         });
     });
 
@@ -457,7 +445,7 @@ fn bench_precision_comparison(c: &mut Criterion) {
     group.bench_function("f64_precision", |b| {
         b.iter(|| {
             kf_f64.predict();
-            black_box(kf_f64.update(black_box(&measurement_f64)).unwrap());
+            kf_f64.update(black_box(&measurement_f64)).unwrap();
         });
     });
 

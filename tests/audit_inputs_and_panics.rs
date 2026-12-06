@@ -192,6 +192,7 @@ fn eig2(p: &[f64]) -> (f64, f64) {
 
 /// Textbook-stable reference: S solved by Cholesky (relative pivot check),
 /// Joseph-form covariance. 2 states, 2 measurements, row-major.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(d > tol)` also treats a NaN pivot as a failure
 fn joseph_cholesky_ref(
     x: &[f64],
     p: &[f64],

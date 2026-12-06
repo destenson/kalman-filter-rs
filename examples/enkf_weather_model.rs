@@ -4,7 +4,7 @@
 //! using a simplified weather model (Lorenz-96).
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
-use kalman_filters::{EnsembleKalmanFilter, NonlinearSystem};
+use kalman_filters::{EnsembleKalmanFilterBuilder, NonlinearSystem};
 
 /// Lorenz-96 model - a simplified weather model
 struct Lorenz96Model {
@@ -91,16 +91,15 @@ fn main() {
 
     // Create EnKF with 50 ensemble members
     let ensemble_size = 50;
-    let mut enkf = EnsembleKalmanFilter::new(
-        system,
-        initial_mean,
-        initial_spread,
-        ensemble_size,
-        process_noise,
-        measurement_noise,
-        0.005, // dt = 0.005 (model time units)
-    )
-    .unwrap();
+    let mut enkf = EnsembleKalmanFilterBuilder::new(system)
+        .initial_mean(initial_mean)
+        .initial_spread(initial_spread)
+        .ensemble_size(ensemble_size)
+        .process_noise(process_noise)
+        .measurement_noise(measurement_noise)
+        .dt(0.005) // dt = 0.005 (model time units)
+        .build()
+        .unwrap();
 
     // Set inflation to maintain ensemble spread
     enkf.set_inflation(1.02);

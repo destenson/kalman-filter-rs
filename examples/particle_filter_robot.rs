@@ -3,7 +3,7 @@
 //! This example demonstrates particle filter for robot localization where
 //! the posterior can be multimodal (multiple possible locations).
 
-use kalman_filters::{ParticleFilter, ResamplingStrategy};
+use kalman_filters::{ParticleFilterBuilder, ResamplingStrategy};
 use std::f64::consts::PI;
 
 fn main() {
@@ -24,16 +24,14 @@ fn main() {
     let measurement_noise_std = vec![0.5, 0.5];
 
     // Create particle filter
-    let mut pf = ParticleFilter::new(
-        state_dim,
-        num_particles,
-        initial_mean,
-        initial_std,
-        process_noise_std,
-        measurement_noise_std,
-        1.0, // dt
-    )
-    .unwrap();
+    let mut pf = ParticleFilterBuilder::new(state_dim, num_particles)
+        .initial_mean(initial_mean)
+        .initial_std(initial_std)
+        .process_noise_std(process_noise_std)
+        .measurement_noise_std(measurement_noise_std)
+        .dt(1.0)
+        .build()
+        .unwrap();
 
     // Use systematic resampling for better performance
     pf.set_resampling_strategy(ResamplingStrategy::Systematic);

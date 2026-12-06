@@ -118,28 +118,28 @@ pub fn init() {
         let mut registry = Registry::default();
 
         // Initialize counter metrics
-        let predictions = PREDICTIONS_TOTAL.get_or_init(|| Family::default());
+        let predictions = PREDICTIONS_TOTAL.get_or_init(Family::default);
         registry.register(
             "kalman_filter_predictions_total",
             "Total number of predict operations performed",
             predictions.clone(),
         );
 
-        let updates = UPDATES_TOTAL.get_or_init(|| Family::default());
+        let updates = UPDATES_TOTAL.get_or_init(Family::default);
         registry.register(
             "kalman_filter_updates_total",
             "Total number of update operations performed",
             updates.clone(),
         );
 
-        let errors = ERRORS_TOTAL.get_or_init(|| Family::default());
+        let errors = ERRORS_TOTAL.get_or_init(Family::default);
         registry.register(
             "kalman_filter_errors_total",
             "Total number of errors encountered by type",
             errors.clone(),
         );
 
-        let resampling = RESAMPLING_TOTAL.get_or_init(|| Family::default());
+        let resampling = RESAMPLING_TOTAL.get_or_init(Family::default);
         registry.register(
             "kalman_filter_resampling_total",
             "Total number of particle filter resampling operations",
@@ -147,7 +147,7 @@ pub fn init() {
         );
 
         // Initialize gauge metrics
-        let state_dim = STATE_DIMENSION.get_or_init(|| Family::default());
+        let state_dim = STATE_DIMENSION.get_or_init(Family::default);
         registry.register(
             "kalman_filter_state_dimension",
             "Current state dimension of the filter",
@@ -155,7 +155,7 @@ pub fn init() {
         );
 
         let cov_trace = COVARIANCE_TRACE
-            .get_or_init(|| Family::new_with_constructor(|| Gauge::<f64, AtomicU64>::default()));
+            .get_or_init(|| Family::new_with_constructor(Gauge::<f64, AtomicU64>::default));
         registry.register(
             "kalman_filter_covariance_trace",
             "Trace of the covariance matrix (sum of diagonal elements)",
@@ -163,7 +163,7 @@ pub fn init() {
         );
 
         let innovation = INNOVATION_NORM
-            .get_or_init(|| Family::new_with_constructor(|| Gauge::<f64, AtomicU64>::default()));
+            .get_or_init(|| Family::new_with_constructor(Gauge::<f64, AtomicU64>::default));
         registry.register(
             "kalman_filter_innovation_norm",
             "Norm of the latest innovation vector",
@@ -171,14 +171,14 @@ pub fn init() {
         );
 
         let particles = PARTICLES_EFFECTIVE
-            .get_or_init(|| Family::new_with_constructor(|| Gauge::<f64, AtomicU64>::default()));
+            .get_or_init(|| Family::new_with_constructor(Gauge::<f64, AtomicU64>::default));
         registry.register(
             "kalman_filter_particles_effective",
             "Effective sample size for particle filters",
             particles.clone(),
         );
 
-        let ensemble = ENSEMBLE_SIZE.get_or_init(|| Family::default());
+        let ensemble = ENSEMBLE_SIZE.get_or_init(Family::default);
         registry.register(
             "kalman_filter_ensemble_size",
             "Current ensemble size for ensemble Kalman filters",

@@ -952,6 +952,7 @@ fn psd_measurement(k: usize, i: usize) -> f64 {
 
 macro_rules! psd_run {
     ($name:ident, $t:ty, $conv_in:expr, $conv_out:expr) => {
+        #[allow(clippy::too_many_arguments)]
         fn $name(
             label: &str,
             n: usize,
@@ -1338,6 +1339,7 @@ fn spec_change_update_never_commits_non_finite_estimate() {
 
 /// Cholesky with a pivot tolerance RELATIVE to the diagonal: d_k <= 1e3·eps·S_kk
 /// means singular. Feasibility reference for the test below.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(d > tol)` also treats a NaN pivot as a failure
 fn ref_cholesky_is_singular(s: &[f64], m: usize) -> bool {
     let mut l = vec![0.0; m * m];
     for j in 0..m {
@@ -1420,6 +1422,7 @@ fn spec_change_large_scale_singular_innovation_is_detected() {
 
 /// Joseph form with S solved by Cholesky (relative pivot test); 2×2 row-major.
 /// Returns None if S is numerically singular. Feasibility reference.
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(d > tol)` also treats a NaN pivot as a failure
 fn joseph_cholesky_ref_2x2(
     x: &[f64],
     p: &[f64],

@@ -41,6 +41,10 @@
 //! kf.update(&[1.0]).unwrap();
 //! ```
 
+// Index loops over several buffers of the same length read like the matrix
+// math, and rewriting them with `zip` would silently truncate on a length
+// mismatch instead of panicking.
+#![allow(clippy::needless_range_loop)]
 // no_std builds are opt-in: the crate drops `std` only when the `libm`
 // feature is on and `std` is off, so `default-features = false` builds
 // without `libm` keep every filter, as before.

@@ -168,8 +168,7 @@ fn test_particle_filter_builder_validates_particle_count() {
 
     // Zero particles should be rejected (or result in an error during operations)
     // The builder might accept it but operations will fail
-    if result.is_ok() {
-        let pf = result.unwrap();
+    if let Ok(pf) = result {
         assert_eq!(pf.num_particles, 0);
         // Mean computation on 0 particles would be undefined
     }

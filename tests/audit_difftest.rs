@@ -24,7 +24,7 @@ fn run(s: f64) -> Result<(f64, f64), String> {
         kf.update(&[(k as f64 * 0.1) * s])
             .map_err(|e| format!("update: {e:?}"))?;
     }
-    Ok((kf.state().as_ref()[0] / s, kf.covariance().as_ref()[0] / s2))
+    Ok((kf.state()[0] / s, kf.covariance()[0] / s2))
 }
 
 /// Validation and filtering must be scale-invariant: a model expressed in different

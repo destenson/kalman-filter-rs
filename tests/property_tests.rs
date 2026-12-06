@@ -2,6 +2,8 @@
 //!
 //! These tests verify mathematical invariants that should hold for ALL valid inputs,
 //! not just specific test cases. They test the fundamental properties of Kalman filtering.
+#![allow(clippy::needless_range_loop)] // index loops over several same-length buffers read like the math
+#![allow(non_snake_case)] // math notation: Y is the information matrix
 
 mod common;
 use common::linear::LinearKalmanFilter as KalmanFilter;

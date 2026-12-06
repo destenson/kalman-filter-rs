@@ -5,6 +5,8 @@
 //! obviously-correct f64 reference (textbook equations, Joseph covariance
 //! update, S solved via Gauss elimination with full pivoting) on seeded random
 //! models and on deliberately hard inputs. Public interface of SPEC.md only.
+// Index loops over several same-length buffers read like the math.
+#![allow(clippy::needless_range_loop)]
 
 use kalman_filters::KalmanError;
 mod common;
@@ -534,6 +536,7 @@ fn audit_large_scale_singular_innovation_is_detected() {
     );
 }
 
+#[allow(clippy::neg_cmp_op_on_partial_ord)] // `!(d > tol)` also treats a NaN pivot as a failure
 fn ref_cholesky_is_singular(s: &[f64], m: usize) -> bool {
     let mut l = vec![0.0; m * m];
     for j in 0..m {

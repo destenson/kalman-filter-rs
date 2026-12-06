@@ -167,7 +167,7 @@ mod kf_tests {
             true_pos += true_vel * dt;
 
             kf.predict().unwrap();
-            kf.update(&vec![true_pos]).unwrap();
+            kf.update(&[true_pos]).unwrap();
 
             // Position estimate should be nearly exact
             let pos_error = (kf.state()[0] - true_pos).abs();
@@ -198,7 +198,7 @@ mod kf_tests {
                 .unwrap();
 
         kf1.predict().unwrap();
-        kf1.update(&vec![10.0]).unwrap();
+        kf1.update(&[10.0]).unwrap();
 
         // Test 2: Low measurement noise -> trust measurement more
         // Low measurement noise
@@ -207,7 +207,7 @@ mod kf_tests {
                 .unwrap();
 
         kf2.predict().unwrap();
-        kf2.update(&vec![10.0]).unwrap();
+        kf2.update(&[10.0]).unwrap();
 
         // kf2 should be much closer to measurement (10.0) than kf1
         assert!(
@@ -251,7 +251,7 @@ mod kf_tests {
             let innovation = measurement - kf.state()[0];
             innovations.push(innovation);
 
-            kf.update(&vec![measurement]).unwrap();
+            kf.update(&[measurement]).unwrap();
         }
 
         // Mean of innovations should be close to zero
@@ -293,7 +293,7 @@ mod kf_tests {
 
         for i in 0..500 {
             kf.predict().unwrap();
-            kf.update(&vec![0.0]).unwrap();
+            kf.update(&[0.0]).unwrap();
 
             let trace = kf.covariance()[0] + kf.covariance()[3];
 
@@ -337,7 +337,7 @@ mod kf_tests {
 
         for _ in 0..50 {
             kf.predict().unwrap();
-            kf.update(&vec![0.0]).unwrap();
+            kf.update(&[0.0]).unwrap();
         }
 
         // x (observed) should have decreased uncertainty
@@ -382,7 +382,7 @@ mod kf_tests {
         // Normal operation for 10 steps
         for i in 1..=10 {
             kf.predict().unwrap();
-            kf.update(&vec![i as f64 * dt]).unwrap();
+            kf.update(&[i as f64 * dt]).unwrap();
         }
         let p_before_gap = kf.covariance()[0];
 
@@ -403,7 +403,7 @@ mod kf_tests {
         // Resume measurements - uncertainty should decrease
         for i in 21..=30 {
             kf.predict().unwrap();
-            kf.update(&vec![i as f64 * dt]).unwrap();
+            kf.update(&[i as f64 * dt]).unwrap();
         }
         let p_after_resume = kf.covariance()[0];
 
@@ -531,7 +531,7 @@ mod ekf_tests {
 
         // Numerical Jacobian via finite differences
         let eps = 1e-6;
-        let mut numerical = vec![0.0; 4];
+        let mut numerical = [0.0; 4];
 
         for i in 0..2 {
             let mut state_plus = state.clone();

@@ -4,7 +4,7 @@
 //! for higher-dimensional systems compared to UKF.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
-use kalman_filters::{CubatureKalmanFilter, NonlinearSystem};
+use kalman_filters::{CubatureKalmanFilterBuilder, NonlinearSystem};
 
 /// High-dimensional nonlinear system (6D state)
 struct HighDimensionalSystem;
@@ -72,15 +72,14 @@ fn main() {
     let measurement_noise = vec![0.05, 0.0, 0.0, 0.0, 0.05, 0.0, 0.0, 0.0, 0.02];
 
     // Create CKF
-    let mut ckf = CubatureKalmanFilter::new(
-        system,
-        initial_state,
-        initial_covariance,
-        process_noise,
-        measurement_noise,
-        0.1, // dt = 0.1 seconds
-    )
-    .unwrap();
+    let mut ckf = CubatureKalmanFilterBuilder::new(system)
+        .initial_state(initial_state)
+        .initial_covariance(initial_covariance)
+        .process_noise(process_noise)
+        .measurement_noise(measurement_noise)
+        .dt(0.1) // dt = 0.1 seconds
+        .build()
+        .unwrap();
 
     println!("6D State tracking with CKF (2n = 12 cubature points)");
     println!(

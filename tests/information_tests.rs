@@ -74,6 +74,7 @@ fn test_kf_if_equivalence() {
 
 /// Test Information Filter with no measurements
 #[test]
+#[allow(deprecated)] // exercises the deprecated constructor
 fn test_if_no_measurement() {
     let Y_init = vec![1.0, 0.0, 0.0, 1.0];
     let y_init = vec![0.0, 0.0];
@@ -101,6 +102,7 @@ fn test_if_no_measurement() {
 
 /// Test multiple sensor fusion
 #[test]
+#[allow(deprecated)] // exercises the deprecated constructor
 fn test_multiple_sensor_fusion() {
     let mut inf = InformationFilter::new(
         2,
@@ -404,6 +406,7 @@ fn test_information_addition() {
 
 /// Test numerical stability
 #[test]
+#[allow(deprecated)] // exercises the deprecated constructor
 fn test_numerical_stability() {
     // Test with nearly singular information matrix
     let Y_init = vec![1e-10, 0.0, 0.0, 1.0];

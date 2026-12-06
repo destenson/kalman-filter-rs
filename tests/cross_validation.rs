@@ -30,7 +30,7 @@ fn test_analytical_static_system() {
 
     for &z in &measurements {
         kf.predict().unwrap();
-        kf.update(&vec![z]).unwrap();
+        kf.update(&[z]).unwrap();
     }
 
     // After many measurements, should converge close to mean
@@ -57,7 +57,7 @@ fn test_steady_state_convergence() {
     let mut prev_p = 0.0;
     for i in 0..1000 {
         kf.predict().unwrap();
-        kf.update(&vec![0.0]).unwrap();
+        kf.update(&[0.0]).unwrap();
 
         if i > 100 && (kf.covariance()[0] - prev_p).abs() < 1e-10 {
             break;
@@ -108,7 +108,7 @@ fn test_innovation_statistics() {
         let innovation = z - kf.state()[0]; // H = [1]
         innovations.push(innovation);
 
-        kf.update(&vec![z]).unwrap();
+        kf.update(&[z]).unwrap();
     }
 
     // For a consistent filter, innovations should be approximately zero-mean
@@ -135,7 +135,7 @@ fn test_robustness_to_model_error() {
         true_state += 0.1; // True dynamics
 
         kf.predict().unwrap();
-        kf.update(&vec![true_state]).unwrap();
+        kf.update(&[true_state]).unwrap();
     }
 
     // Despite model mismatch, filter should track (with lag)

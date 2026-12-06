@@ -124,6 +124,7 @@ where
 
     /// Initialize a new Extended Kalman Filter with validation
     /// This method performs all validation and is called by the builder
+    #[allow(clippy::too_many_arguments)]
     pub fn initialize(
         system: S,
         initial_state: Vec<T>,
@@ -444,6 +445,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_pendulum() {
         let system = PendulumSystem { g: 9.81, l: 1.0 };
 
@@ -471,6 +473,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_numerical_jacobian() {
         let system = PendulumSystem { g: 9.81, l: 1.0 };
 
@@ -500,6 +503,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_dimension_checks() {
         struct BadSystem;
         impl NonlinearSystem<f64> for BadSystem {
@@ -538,6 +542,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_convergence() {
         // Simple linear system to test convergence
         struct LinearSystem;
@@ -585,6 +590,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_getters() {
         let system = PendulumSystem { g: 9.81, l: 1.0 };
         let ekf = ExtendedKalmanFilter::new(
@@ -603,6 +609,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ekf_control_input() {
         struct ControlledSystem;
         impl NonlinearSystem<f64> for ControlledSystem {
@@ -650,6 +657,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_numerical_jacobian_accuracy() {
         let system = PendulumSystem { g: 9.81, l: 1.0 };
         let state = vec![0.1, 0.0];

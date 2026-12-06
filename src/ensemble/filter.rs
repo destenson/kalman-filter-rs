@@ -631,6 +631,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_enkf_basic() {
         let system = SimpleNonlinearSystem;
 
@@ -669,6 +670,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_enkf_ensemble_size() {
         let system = SimpleNonlinearSystem;
 

@@ -2,6 +2,7 @@
 //!
 //! These tests verify that filters handle challenging numerical situations correctly,
 //! not just that they compile and run with well-conditioned inputs.
+#![allow(non_snake_case)] // math notation: Y is the information matrix
 
 mod common;
 use common::linear::LinearKalmanFilter as KalmanFilter;

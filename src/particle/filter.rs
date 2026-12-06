@@ -697,6 +697,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_particle_filter_basic() {
         let state_dim = 2;
         let num_particles = 100;
@@ -741,6 +742,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_resampling_strategies() {
         let state_dim = 1;
         let num_particles = 50;

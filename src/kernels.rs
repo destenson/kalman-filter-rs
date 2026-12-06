@@ -200,6 +200,7 @@ pub(crate) struct UpdateScratch<'a, T> {
 /// The result goes to `new_x` (`n`) and `new_p` (`n x n`) only; the caller
 /// commits it. It fails, leaving the caller's state alone, when `S` cannot
 /// be factored or the result is not finite or not PSD to working precision.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn linear_update<T: KalmanScalar>(
     x: &[T],
     p: &[T],
@@ -419,6 +420,7 @@ pub(crate) fn points_mean<T: KalmanScalar>(
 /// `noise + Σᵢ wᵢ (aᵢ - a_mean)(bᵢ - b_mean)ᵀ` for point sets `a` (`da x num`)
 /// and `b` (`db x num`): a `da x db` cross-covariance, or a covariance when
 /// `a` and `b` are the same set.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn points_cross_covariance<T: KalmanScalar>(
     a: &[T],
     a_mean: &[T],
@@ -463,6 +465,9 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
     }
 }
 
+/// New state, covariance and innovation from [`sigma_update`].
+pub(crate) type SigmaUpdate<T> = (Vec<T>, Vec<T>, Vec<T>);
+
 /// Sigma-point measurement update. `offsets` (`n x num`) are the points
 /// drawn from the predicted mean `x` and covariance `P`, centred on `x` (so
 /// their weighted covariance is `P`, including any process noise), and
@@ -476,6 +481,7 @@ pub(crate) fn symmetrize<T: KalmanScalar>(a: &mut [T], n: usize) {
 /// of each point, `P+ = Σᵢ wᵢ (δxᵢ - K δzᵢ)(δxᵢ - K δzᵢ)ᵀ + K R Kᵀ`, exactly
 /// symmetric. Returns the new state, covariance and the innovation, only
 /// when the result is finite and the covariance is PSD to working precision.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sigma_update<T: KalmanScalar>(
     x: &[T],
     offsets: &[T],
@@ -487,7 +493,7 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     num: usize,
     w_mean: impl Fn(usize) -> T,
     w_cov: impl Fn(usize) -> T + Copy,
-) -> Result<(Vec<T>, Vec<T>, Vec<T>), UpdateFailure> {
+) -> Result<SigmaUpdate<T>, UpdateFailure> {
     let z_pred = points_mean(z_points, m, num, w_mean);
     trace!(
         "Sigma-point update: predicted measurement {}",

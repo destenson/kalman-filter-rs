@@ -82,6 +82,7 @@ pub enum FilterForm {
 
 impl<T: KalmanScalar> HybridFilter<T> {
     /// Create new hybrid filter
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         state_dim: usize,
         measurement_dim: usize,

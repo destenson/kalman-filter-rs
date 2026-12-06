@@ -21,7 +21,7 @@ use nalgebra::{RealField, SMatrix, SVector};
 /// Implements the standard Kalman filter equations:
 /// - Predict: x = F * x, P = F * P * F^T + Q
 /// - Update: y = z - H * x, S = H * P * H^T + R, K = P * H^T * S^-1
-///           x = x + K * y, P = (I - K H) P (I - K H)^T + K R K^T (Joseph form)
+///   x = x + K * y, P = (I - K H) P (I - K H)^T + K R K^T (Joseph form)
 ///
 /// S is factored by Cholesky with a pivot test relative to its own diagonal and
 /// is never inverted. `initialize` rejects zero dimensions, non-finite values,
@@ -82,6 +82,7 @@ where
     }
 
     /// Initialize the filter with matrices
+    #[allow(clippy::too_many_arguments)]
     pub fn initialize(
         state_dim: usize,
         measurement_dim: usize,
@@ -359,13 +360,8 @@ where
                     if a[j * size + i].abs() > <T as KalmanScalar>::epsilon() {
                         // Swap rows
                         for k in 0..size {
-                            let temp = a[i * size + k];
-                            a[i * size + k] = a[j * size + k];
-                            a[j * size + k] = temp;
-
-                            let temp = inv[i * size + k];
-                            inv[i * size + k] = inv[j * size + k];
-                            inv[j * size + k] = temp;
+                            a.swap(i * size + k, j * size + k);
+                            inv.swap(i * size + k, j * size + k);
                         }
                         pivot = a[i * size + i];
                         break;
@@ -654,7 +650,7 @@ mod tests {
         let inv = KalmanFilter::<f64>::invert_matrix(&matrix, 2).unwrap();
 
         // Verify A * A^-1 = I
-        let mut product = vec![0.0; 4];
+        let mut product = [0.0; 4];
         for i in 0..2 {
             for j in 0..2 {
                 for k in 0..2 {
@@ -745,7 +741,7 @@ mod tests {
         assert!(predict_trace > initial_trace);
 
         // Update reduces uncertainty
-        let result = kf.update(&vec![0.5]);
+        let result = kf.update(&[0.5]);
         assert!(result.is_ok());
         let update_trace = kf.P[0] + kf.P[3];
         assert!(update_trace < predict_trace);
@@ -755,8 +751,8 @@ mod tests {
     fn test_matrix_multiply() {
         // Test 2x2 matrix multiplication by using internal state
         let kf = KalmanFilter::<f64>::new(2, 2);
-        let a = vec![1.0, 2.0, 3.0, 4.0];
-        let b = vec![5.0, 6.0, 7.0, 8.0];
+        let a = [1.0, 2.0, 3.0, 4.0];
+        let b = [5.0, 6.0, 7.0, 8.0];
         let mut result = vec![0.0; 4];
 
         // Manual matrix multiply
@@ -774,7 +770,7 @@ mod tests {
 
     #[test]
     fn test_matrix_transpose() {
-        let matrix = vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; // 2x3 matrix
+        let matrix = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]; // 2x3 matrix
         let mut result = vec![0.0; 6];
 
         // Manual transpose
@@ -790,16 +786,16 @@ mod tests {
 
     #[test]
     fn test_matrix_add() {
-        let a = vec![1.0, 2.0, 3.0, 4.0];
-        let b = vec![5.0, 6.0, 7.0, 8.0];
+        let a = [1.0, 2.0, 3.0, 4.0];
+        let b = [5.0, 6.0, 7.0, 8.0];
         let result: Vec<f64> = a.iter().zip(b.iter()).map(|(x, y)| x + y).collect();
         assert_eq!(result, vec![6.0, 8.0, 10.0, 12.0]);
     }
 
     #[test]
     fn test_matrix_subtract() {
-        let a = vec![5.0, 6.0, 7.0, 8.0];
-        let b = vec![1.0, 2.0, 3.0, 4.0];
+        let a = [5.0, 6.0, 7.0, 8.0];
+        let b = [1.0, 2.0, 3.0, 4.0];
         let result: Vec<f64> = a.iter().zip(b.iter()).map(|(x, y)| x - y).collect();
         assert_eq!(result, vec![4.0, 4.0, 4.0, 4.0]);
     }
@@ -820,7 +816,7 @@ mod tests {
         // Feed repeated measurements
         for _ in 0..50 {
             kf.predict();
-            kf.update(&vec![true_value]).unwrap();
+            kf.update(&[true_value]).unwrap();
         }
 
         // Should converge close to true value
@@ -851,7 +847,7 @@ mod tests {
         kf.R = vec![0.1];
 
         // Simple control input simulation
-        let control = vec![0.0, 2.0]; // Control affects velocity
+        let control = [0.0, 2.0]; // Control affects velocity
 
         // Apply control manually
         for i in 0..2 {
@@ -877,7 +873,7 @@ mod tests {
         kf.predict();
         let p_before = kf.P[0];
 
-        kf.update(&vec![1.0]).unwrap();
+        kf.update(&[1.0]).unwrap();
 
         assert!((p_before - 1.1).abs() < 1e-12);
         let expected = p_before * 1.0 / (p_before + 1.0);

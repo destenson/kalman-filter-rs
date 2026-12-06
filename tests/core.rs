@@ -1,4 +1,6 @@
 #![allow(non_snake_case)]
+#![allow(clippy::needless_range_loop)] // index loops over several same-length buffers read like the math
+#![allow(clippy::identity_op)] // sizes like `1 * 2` spell out matrix shapes
 
 //! Unit tests for core Kalman filter functions
 //!
@@ -19,10 +21,10 @@ fn test_state_returns_correct_reference() {
         2,
         1,
         &[1.5, 2.7],
-        &vec![0.0; 2 * 2],
-        &vec![0.0; 2 * 2],
-        &vec![0.0; 2 * 2],
-        &vec![0.0; 1 * 2],
+        &[0.0; 2 * 2],
+        &[0.0; 2 * 2],
+        &[0.0; 2 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -38,11 +40,11 @@ fn test_covariance_returns_correct_reference() {
     let kf = KalmanFilter::<f64>::try_new(
         2,
         1,
-        &vec![0.0; 2],
+        &[0.0; 2],
         &[1.0, 0.5, 0.5, 2.0],
-        &vec![0.0; 2 * 2],
-        &vec![0.0; 2 * 2],
-        &vec![0.0; 1 * 2],
+        &[0.0; 2 * 2],
+        &[0.0; 2 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -231,7 +233,7 @@ fn test_predict_updates_state_correctly() {
         &[1.0, 0.0, 0.0, 1.0],
         &[1.0, 1.0, 0.0, 1.0], // dt=1
         &[0.0, 0.0, 0.0, 0.0],
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -262,7 +264,7 @@ fn test_predict_increases_covariance_with_process_noise() {
         &[1.0, 0.0, 0.0, 1.0],
         &[1.0, 0.0, 0.0, 1.0], // Identity
         &[0.1, 0.0, 0.0, 0.1], // Process noise
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -290,7 +292,7 @@ fn test_predict_with_zero_process_noise_maintains_covariance() {
         &[1.0, 0.0, 0.0, 1.0],
         &[1.0, 0.0, 0.0, 1.0], // Identity
         &[0.0, 0.0, 0.0, 0.0], // No process noise
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -318,7 +320,7 @@ fn test_predict_with_deterministic_dynamics() {
         &[1.0],
         &[2.0],
         &[0.0],
-        &vec![0.0; 1 * 1],
+        &[0.0; 1 * 1],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -385,7 +387,7 @@ fn test_update_reduces_uncertainty() {
 
     let prior_uncertainty = kf.covariance()[0];
 
-    kf.update(&vec![5.0]).unwrap();
+    kf.update(&[5.0]).unwrap();
 
     assert!(
         kf.covariance()[0] < prior_uncertainty,
@@ -409,7 +411,7 @@ fn test_update_with_perfect_measurement_eliminates_uncertainty() {
     )
     .unwrap();
 
-    kf.update(&vec![7.0]).unwrap();
+    kf.update(&[7.0]).unwrap();
 
     // With very accurate measurement, posterior should be very close to measurement
     assert!(
@@ -440,7 +442,7 @@ fn test_update_with_noisy_measurement_stays_near_prior() {
     )
     .unwrap();
 
-    kf.update(&vec![50.0]).unwrap(); // Measurement very different from prior
+    kf.update(&[50.0]).unwrap(); // Measurement very different from prior
 
     // With noisy measurement, should stay close to prior
     assert!(
@@ -465,7 +467,7 @@ fn test_update_measurement_dimension_mismatch() {
     .unwrap();
 
     // Wrong measurement dimension
-    let result = kf.update(&vec![1.0, 2.0]);
+    let result = kf.update(&[1.0, 2.0]);
 
     assert!(result.is_err());
     match result {
@@ -485,7 +487,7 @@ fn test_update_with_zero_innovation() {
     let initial_state = kf.state()[0];
 
     // Measurement equals prediction
-    kf.update(&vec![5.0]).unwrap();
+    kf.update(&[5.0]).unwrap();
 
     // State should barely change (innovation is zero)
     assert!(
@@ -553,7 +555,7 @@ fn test_3d_state_2d_measurement() {
     kf.predict().unwrap();
 
     // Measurement of first two states
-    kf.update(&vec![0.9, 2.1]).unwrap();
+    kf.update(&[0.9, 2.1]).unwrap();
 
     // First two states should be near measurements
     assert!((kf.state()[0] - 0.9).abs() < 0.2);
@@ -573,7 +575,7 @@ fn test_very_small_values_dont_cause_nan() {
             .unwrap();
 
     kf.predict().unwrap();
-    let result = kf.update(&vec![1e-8]);
+    let result = kf.update(&[1e-8]);
 
     // Should either work or fail gracefully, not produce NaN
     if result.is_ok() {
@@ -589,7 +591,7 @@ fn test_very_large_values_dont_overflow() {
             .unwrap();
 
     kf.predict().unwrap();
-    kf.update(&vec![1e10]).unwrap();
+    kf.update(&[1e10]).unwrap();
 
     assert!(
         !kf.state()[0].is_infinite(),
@@ -614,7 +616,7 @@ fn test_matrix_multiplication_in_predict_is_correct() {
         &[1.0, 0.0, 0.0, 1.0],
         &[1.0, 2.0, 3.0, 4.0], // F = [[1, 2], [3, 4]]
         &[0.0, 0.0, 0.0, 0.0],
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -653,7 +655,7 @@ fn test_observation_matrix_multiplication_in_update() {
     // H * x = [2, 1] * [5, 3] = 13
     // So innovation for measurement z=15 should be 15 - 13 = 2
 
-    kf.update(&vec![15.0]).unwrap();
+    kf.update(&[15.0]).unwrap();
 
     // With very confident measurement (small R), state should move toward measurement
     // H * x_new should be close to 15
@@ -675,7 +677,7 @@ fn test_symmetric_covariance_maintained_after_predict() {
         &[1.0, 0.5, 0.5, 2.0], // Symmetric
         &[1.0, 0.1, 0.0, 1.0],
         &[0.01, 0.0, 0.0, 0.01],
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -705,7 +707,7 @@ fn test_symmetric_covariance_maintained_after_update() {
     )
     .unwrap();
 
-    kf.update(&vec![1.5]).unwrap();
+    kf.update(&[1.5]).unwrap();
 
     // Check symmetry
     assert!(
@@ -741,7 +743,7 @@ fn test_kalman_gain_computation_1d() {
     let prior_state = kf.state()[0];
     let measurement = 10.0;
 
-    kf.update(&vec![measurement]).unwrap();
+    kf.update(&[measurement]).unwrap();
 
     // Expected Kalman gain: K = P / (P + R) = 2 / (2 + 3) = 0.4
     // Expected state update: x_new = x_old + K * (z - x_old)
@@ -772,7 +774,7 @@ fn test_kalman_gain_with_high_measurement_noise() {
     .unwrap();
 
     let prior_state = kf.state()[0];
-    kf.update(&vec![100.0]).unwrap();
+    kf.update(&[100.0]).unwrap();
 
     // State should barely change because measurement is unreliable
     assert!(
@@ -796,7 +798,7 @@ fn test_kalman_gain_with_high_prior_uncertainty() {
     )
     .unwrap();
 
-    kf.update(&vec![42.0]).unwrap();
+    kf.update(&[42.0]).unwrap();
 
     // State should be very close to measurement
     assert!(
@@ -839,7 +841,7 @@ fn test_innovation_calculation() {
         expected_innovation
     );
 
-    kf.update(&vec![measurement]).unwrap();
+    kf.update(&[measurement]).unwrap();
 
     // After update, predicted measurement should be closer to actual measurement
     let final_prediction = h[0] * kf.state()[0] + h[1] * kf.state()[1];
@@ -862,7 +864,7 @@ fn test_covariance_positive_definite_after_predict() {
         &[1.0, 0.2, 0.2, 1.0], // Positive definite
         &[1.0, 0.1, 0.0, 1.0],
         &[0.01, 0.0, 0.0, 0.01],
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -896,7 +898,7 @@ fn test_covariance_decreases_after_update() {
 
     let prior_trace = kf.covariance()[0] + kf.covariance()[3];
 
-    kf.update(&vec![5.0]).unwrap();
+    kf.update(&[5.0]).unwrap();
 
     let posterior_trace = kf.covariance()[0] + kf.covariance()[3];
 
@@ -921,8 +923,8 @@ fn test_matrix_vector_multiply_3x3() {
         &[1.0, 2.0, 3.0],
         &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
         &[2.0, 0.0, 1.0, 0.0, 3.0, 0.0, 1.0, 0.0, 2.0],
-        &vec![0.0; 9],
-        &vec![0.0; 1 * 3],
+        &[0.0; 9],
+        &[0.0; 1 * 3],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -962,7 +964,7 @@ fn test_matrix_matrix_multiply_in_covariance_predict() {
         &[1.0, 0.0, 0.0, 1.0],
         &[2.0, 1.0, 0.0, 3.0],
         &[0.0, 0.0, 0.0, 0.0],
-        &vec![0.0; 1 * 2],
+        &[0.0; 1 * 2],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -1009,7 +1011,7 @@ fn test_singular_innovation_covariance_handling() {
     .unwrap();
 
     // Should not crash or produce NaN
-    let result = kf.update(&vec![1.0]);
+    let result = kf.update(&[1.0]);
     if result.is_ok() {
         assert!(!kf.state()[0].is_nan(), "State should not be NaN");
         assert!(!kf.covariance()[0].is_nan(), "Covariance should not be NaN");
@@ -1031,7 +1033,7 @@ fn test_identity_observation_matrix() {
     )
     .unwrap();
 
-    kf.update(&vec![3.0, 4.0]).unwrap();
+    kf.update(&[3.0, 4.0]).unwrap();
 
     // With direct observation and low R, state should move toward measurement
     assert!((kf.state()[0] - 3.0).abs() < 1.0);
@@ -1048,7 +1050,7 @@ fn test_multiple_sequential_predict_steps() {
         &[1.0],
         &[2.0], // State doubles each step
         &[0.0],
-        &vec![0.0; 1 * 1],
+        &[0.0; 1 * 1],
         &[1.0], // R: 1.x rejects R = 0, and H = 0 makes R irrelevant here
     )
     .unwrap();
@@ -1076,7 +1078,7 @@ fn test_multiple_sequential_update_steps() {
     let measurements = vec![5.0, 5.1, 4.9, 5.0, 5.05];
 
     for &z in &measurements {
-        kf.update(&vec![z]).unwrap();
+        kf.update(&[z]).unwrap();
     }
 
     // After many consistent measurements around 5.0, estimate should converge there
@@ -1118,11 +1120,11 @@ fn test_contradictory_measurements_dont_crash() {
 
     // Measurement 1: position=10, velocity=5 (moving forward)
     kf.predict().unwrap();
-    kf.update(&vec![10.0, 5.0]).unwrap();
+    kf.update(&[10.0, 5.0]).unwrap();
 
     // Measurement 2: position=11, velocity=-5 (suddenly reversed?!)
     kf.predict().unwrap();
-    let result = kf.update(&vec![11.0, -5.0]);
+    let result = kf.update(&[11.0, -5.0]);
 
     // Should not crash or produce NaN
     assert!(
@@ -1147,14 +1149,14 @@ fn test_measurement_far_from_prediction_doesnt_explode_covariance() {
     // Normal measurements
     for i in 0..10 {
         kf.predict().unwrap();
-        kf.update(&vec![i as f64]).unwrap();
+        kf.update(&[i as f64]).unwrap();
     }
 
     let stable_P = kf.covariance()[0];
 
     // Massive outlier measurement
     kf.predict().unwrap();
-    kf.update(&vec![1000.0]).unwrap();
+    kf.update(&[1000.0]).unwrap();
 
     // Covariance should not explode
     assert!(
@@ -1241,7 +1243,7 @@ fn test_zero_process_noise_with_model_error_causes_overconfidence() {
         true_state *= 1.1; // Actual dynamics
 
         kf.predict().unwrap();
-        kf.update(&vec![true_state]).unwrap();
+        kf.update(&[true_state]).unwrap();
     }
 
     // With Q=0, covariance should approach zero
@@ -1281,7 +1283,7 @@ fn test_near_singular_innovation_covariance_uses_regularization() {
     // Set up P and H so that H*P*H' ≈ 0
 
     // S = H*P*H' + R ≈ 1e-15 + 1e-15 = 2e-15 (nearly singular)
-    let result = kf.update(&vec![1.0]);
+    let result = kf.update(&[1.0]);
 
     // Should handle gracefully (either succeed or fail gracefully)
     if result.is_ok() {
@@ -1320,8 +1322,8 @@ fn test_large_dt_in_constant_velocity_model() {
     let mut kf = KalmanFilter::<f64>::try_new(
         2,
         1,
-        &kf.state().to_vec(),
-        &kf.covariance().to_vec(),
+        kf.state(),
+        kf.covariance(),
         &[1.0, 100.0, 0.0, 1.0],
         &[0.01, 0.0, 0.0, 0.01],
         &[1.0, 0.0],
@@ -1365,7 +1367,7 @@ fn test_asymmetric_covariance_stays_symmetric() {
     // Run many predict-update cycles
     for i in 0..100 {
         kf.predict().unwrap();
-        kf.update(&vec![i as f64 * 0.1]).unwrap();
+        kf.update(&[i as f64 * 0.1]).unwrap();
     }
 
     // Check symmetry of final covariance

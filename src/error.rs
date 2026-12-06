@@ -129,6 +129,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::unnecessary_literal_unwrap)] // unwrapping an `Ok` is what this checks
     fn test_result_type() {
         let result: KalmanResult<i32> = Ok(42);
         assert_eq!(result.unwrap(), 42);

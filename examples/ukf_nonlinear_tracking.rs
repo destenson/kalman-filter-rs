@@ -5,7 +5,7 @@
 //! requiring Jacobian calculations.
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
-use kalman_filters::{NonlinearSystem, UKFParameters, UnscentedKalmanFilter};
+use kalman_filters::{NonlinearSystem, UKFParameters, UnscentedKalmanFilterBuilder};
 
 /// Nonlinear target dynamics with coordinated turn model
 struct CoordinatedTurnModel {
@@ -87,21 +87,21 @@ fn main() {
     ];
 
     // Create UKF
-    let mut ukf = UnscentedKalmanFilter::new(
-        system,
-        initial_state,
-        initial_covariance,
-        process_noise,
-        measurement_noise,
-        1.0, // dt = 1 second
-    )
-    .unwrap();
+    let mut ukf = UnscentedKalmanFilterBuilder::new(system)
+        .initial_state(initial_state)
+        .initial_covariance(initial_covariance)
+        .process_noise(process_noise)
+        .measurement_noise(measurement_noise)
+        .dt(1.0) // dt = 1 second
+        .build()
+        .unwrap();
 
     // Set UKF parameters for better performance
-    let mut params = UKFParameters::default();
-    params.alpha = 1e-3;
-    params.beta = 2.0;
-    params.kappa = 0.0;
+    let params = UKFParameters {
+        alpha: 1e-3,
+        beta: 2.0,
+        kappa: 0.0,
+    };
     ukf.set_parameters(params);
 
     println!(

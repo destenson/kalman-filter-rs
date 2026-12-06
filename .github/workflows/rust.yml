@@ -94,7 +94,17 @@ jobs:
     - name: Build with every no_std feature together
       run: cargo build --verbose --no-default-features --features "libm $NO_STD_FEATURES" --target ${{ matrix.target }}
 
-  # Clippy reports warnings without failing the build; only errors fail it.
+  # Fail when any file is not formatted with rustfmt.
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install stable --profile minimal --component rustfmt
+    - name: Check formatting
+      run: cargo fmt --all --check
+
+  # Any clippy warning fails the build.
   clippy:
     runs-on: ubuntu-latest
     steps:
@@ -102,13 +112,13 @@ jobs:
     - name: Install toolchain
       run: rustup toolchain install stable --profile minimal --component clippy --target thumbv7em-none-eabihf
     - name: Clippy with default features
-      run: cargo clippy --all-targets
+      run: cargo clippy --all-targets -- -D warnings
     # Benches are left out here: the adskalman comparison bench does not
     # compile against the current adskalman API.
     - name: Clippy with every std-side feature
-      run: cargo clippy --lib --tests --examples --features "$STD_FEATURES"
+      run: cargo clippy --lib --tests --examples --features "$STD_FEATURES" -- -D warnings
     - name: Clippy no_std with every no_std feature
-      run: cargo clippy --lib --no-default-features --features "libm $NO_STD_FEATURES" --target thumbv7em-none-eabihf
+      run: cargo clippy --lib --no-default-features --features "libm $NO_STD_FEATURES" --target thumbv7em-none-eabihf -- -D warnings
 
   # On pushes to master and dev-main (merges included), test every
   # combination of the std-side features, split into four jobs by whether

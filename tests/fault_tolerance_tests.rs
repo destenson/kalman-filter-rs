@@ -2,6 +2,7 @@
 //!
 //! These tests verify that filters handle real-world failure scenarios gracefully,
 //! including sensor dropouts, outliers, network failures, and Byzantine faults.
+#![allow(non_snake_case)] // math notation: Y, H, R as in the filter equations
 
 mod common;
 use common::linear::LinearKalmanFilter as KalmanFilter;
@@ -389,7 +390,7 @@ fn test_particle_filter_sample_impoverishment() {
     };
 
     // Simple motion model
-    let motion = |state: &[f64], dt: f64| -> Vec<f64> {
+    let motion = |state: &[f64], _dt: f64| -> Vec<f64> {
         vec![state[0]] // Static
     };
 

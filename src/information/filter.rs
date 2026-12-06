@@ -185,6 +185,7 @@ pub struct InformationFilter<T: KalmanScalar> {
 impl<T: KalmanScalar> InformationFilter<T> {
     /// Create new Information Filter
     #[deprecated(since = "1.0.0-alpha0", note = "Use InformationFilterBuilder instead")]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         state_dim: usize,
         measurement_dim: usize,
@@ -199,6 +200,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
     }
 
     /// Initialize a new Information Filter (internal method)
+    #[allow(clippy::too_many_arguments)]
     pub fn initialize(
         state_dim: usize,
         measurement_dim: usize,
@@ -536,6 +538,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_information_filter_update() {
         // Simple 1D test
         let Y_init = vec![1.0]; // P^-1 = 1.0, so P = 1.0

@@ -179,6 +179,7 @@ where
 
     /// Initialize a new Unscented Kalman Filter with validation
     /// This method performs all validation and is called by the builder
+    #[allow(clippy::too_many_arguments)]
     pub fn initialize(
         system: S,
         initial_state: Vec<T>,
@@ -523,6 +524,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_van_der_pol() {
         let system = VanDerPolOscillator { mu: 1.0 };
 
@@ -554,6 +556,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_linear_system() {
         // Test that UKF reduces to Kalman filter for linear system
         struct LinearSystem;
@@ -618,6 +621,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_sigma_points_generation() {
         let mut ukf = UnscentedKalmanFilter::new(
             VanDerPolOscillator { mu: 1.0 },
@@ -637,6 +641,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_weights() {
         let ukf = UnscentedKalmanFilter::new(
             VanDerPolOscillator { mu: 1.0 },
@@ -661,6 +666,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_parameters() {
         let mut ukf = UnscentedKalmanFilter::new(
             VanDerPolOscillator { mu: 1.0 },
@@ -686,6 +692,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_convergence() {
         let system = VanDerPolOscillator { mu: 0.1 }; // Small mu for near-linear behavior
         let mut ukf = UnscentedKalmanFilter::new(
@@ -698,7 +705,7 @@ mod tests {
         )
         .unwrap();
 
-        let true_state = vec![1.0, 0.5];
+        let true_state = [1.0, 0.5];
 
         // Feed measurements
         for _ in 0..50 {
@@ -711,6 +718,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_control_input() {
         struct ControlledNonlinear;
         impl NonlinearSystem<f64> for ControlledNonlinear {
@@ -757,6 +765,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_getters() {
         let ukf = UnscentedKalmanFilter::new(
             VanDerPolOscillator { mu: 1.0 },
@@ -776,6 +785,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)] // exercises the deprecated constructor
     fn test_ukf_dimension_mismatch() {
         let result = UnscentedKalmanFilter::new(
             VanDerPolOscillator { mu: 1.0 },
