@@ -11,7 +11,7 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 - **7 Filter Variants**: From basic linear to advanced non-linear and distributed filters
 - **Generic Scalar Types**: Support for both `f32` and `f64` precision
 - **Builder Pattern**: Ergonomic filter construction with dimension checks when `build()` is called
-- **Numerical Stability**: The linear `KalmanFilter` uses a Joseph-form covariance update and a scale-aware Cholesky factorisation of the innovation covariance, rejects invalid or non-finite inputs, and never commits a non-finite estimate
+- **Numerical Stability**: The linear `KalmanFilter` uses a Joseph-form covariance update (with the default `stable-update` feature) and a scale-aware Cholesky factorisation of the innovation covariance, rejects invalid or non-finite inputs, and never commits a non-finite estimate
 - **Logging Support**: Built-in diagnostics via the `log` crate
 - **Optional Features**: Static matrices via `nalgebra`, Prometheus metrics, and more
 
@@ -130,6 +130,23 @@ ekf.predict();
 ekf.update(&[0.09]).unwrap();
 ```
 
+## Update safeguards
+
+`KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` choose the safeguards of `update` with `UpdateOptions`. Which preset is the default depends on the `stable-update` feature, which is in the default features:
+
+| Build | Default update |
+|-------|----------------|
+| Default features, or any build with `stable-update` | `UpdateOptions::checked()`: Joseph-form covariance update, and an update whose covariance is not PSD to working precision is refused |
+| `default-features = false` without `stable-update` | `UpdateOptions::fast()`: `P = P - K(HP)` and no PSD check. Cheaper, but on ill-conditioned models the covariance can become indefinite without an error |
+
+To keep the checked default when you turn off the default features, add the feature:
+
+```toml
+kalman_filters = { version = "1.2", default-features = false, features = ["std", "stable-update"] }
+```
+
+To choose a preset whatever the features, set it on the builder (`update_options(UpdateOptions::fast())`), on `StaticKalmanFilter` with `with_update_options(..)`, or for one call with `update_with(measurement, options)`. Cargo features are additive, so if any crate in your dependency graph turns `stable-update` on, every user of this crate in that build gets the checked default. A non-finite result is always rejected.
+
 ## Optional Features
 
 Enable features in your `Cargo.toml`:
@@ -142,6 +159,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
+| `stable-update` | The default update is `UpdateOptions::checked()`, the Joseph-form covariance update with a PSD check (default). Without it the default is `UpdateOptions::fast()`; see [Update safeguards](#update-safeguards) |
 | `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see [`no_std`](#no_std) below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
@@ -153,20 +171,22 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 
 ### `no_std`
 
-The crate can run without the standard library, on `core` + `alloc` (a global allocator is required). Turn off the default features and turn on `libm`:
+The crate can run without the standard library, on `core` + `alloc` (a global allocator is required). Turn off the default features and turn on `libm`, and `stable-update` to keep the checked default update (see [Update safeguards](#update-safeguards)):
 
 ```toml
 [dependencies]
-kalman_filters = { version = "1.1", default-features = false, features = ["libm"] }
+kalman_filters = { version = "1.2", default-features = false, features = ["libm", "stable-update"] }
 ```
+
+Leave out `stable-update` to make `UpdateOptions::fast()` the default update.
 
 Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.87 or newer, the same minimum as every other build.
 
-These features work without `std`: `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
+These features work without `std`: `stable-update`, `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
 
 ```toml
 [dependencies]
-kalman_filters = { version = "1.1", default-features = false, features = ["libm", "log", "nalgebra"] }
+kalman_filters = { version = "1.2", default-features = false, features = ["libm", "stable-update", "log", "nalgebra"] }
 ```
 
 #### Microcontrollers
@@ -191,7 +211,7 @@ CI also runs the same builds for the Xtensa chips, with Espressif's Xtensa Rust 
 
 ```sh
 espup install --targets esp32,esp32s2,esp32s3
-cargo +esp build -Zbuild-std=core,alloc --no-default-features --features libm --target xtensa-esp32-none-elf
+cargo +esp build -Zbuild-std=core,alloc --no-default-features --features libm,stable-update --target xtensa-esp32-none-elf
 ```
 
 CI only builds for these targets; nothing is run on hardware. Your firmware has to provide the global allocator, for example `embedded-alloc` on Cortex-M or `esp-alloc` on ESP32. 8-bit AVR boards such as the Arduino Uno, Nano and Mega are not supported: they have 2 to 8 KB of RAM, and the filters allocate on the heap.
@@ -303,7 +323,7 @@ The library is optimized for:
 - **Numerical stability**: Joseph-form update and exact covariance symmetry in the linear and extended filters, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
 
-`KalmanFilter`, `StaticKalmanFilter` and the Extended Kalman Filter use the Joseph-form covariance update, and the Unscented and Cubature filters use its sigma-point form. The Information Filter updates in information form (adding `HᵀR⁻¹H` to the information matrix), so it has no `P = (I - KH)P` step. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). The `_par` methods of the `parallel` feature handle these cases in the same way.
+`KalmanFilter`, `StaticKalmanFilter` and the Extended Kalman Filter use the Joseph-form covariance update by default (see [Update safeguards](#update-safeguards)), and the Unscented and Cubature filters use its sigma-point form. The Information Filter updates in information form (adding `HᵀR⁻¹H` to the information matrix), so it has no `P = (I - KH)P` step. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). The `_par` methods of the `parallel` feature handle these cases in the same way.
 
 ### Parallel processing
 

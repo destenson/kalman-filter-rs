@@ -16,13 +16,13 @@ exclude = ["/.github/", "/.cargo/", "/tarpaulin-report.html", "/TODO.md"]
 
 
 [features]
-default = ["std", "log"]
+default = ["std", "log", "stable-update"]
 std = ["alloc", "matrixmultiply/std", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std", "nalgebra?/std", "serde?/std"]
 alloc = ["rand_distr/alloc"]
 # no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
 # (a global allocator is required) and uses `libm` for float math:
-# `cargo build --no-default-features --features libm`.
-# The `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
+# `cargo build --no-default-features --features libm,stable-update`.
+# The `stable-update`, `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
 # without `std`. The particle and ensemble filters, the distributed,
 # consensus and sparse information filters, and the `parallel`, `chacha`,
 # `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`.
@@ -36,6 +36,9 @@ adskalman = ["dep:adskalman"]
 tracing-subscriber = ["dep:tracing-subscriber", "std"]
 prometheus-metrics = ["dep:prometheus-client", "std"]
 log = ["dep:log"]
+# The default update is `UpdateOptions::checked()` (Joseph form and a PSD
+# check) with this feature and `UpdateOptions::fast()` without it.
+stable-update = []
 
 
 [dependencies]

@@ -289,9 +289,13 @@ where
 
     /// Update step: incorporate measurement using nonlinear measurement function
     ///
-    /// Uses the safeguards in [`update_options`](Self::update_options). By
-    /// default that is the Joseph-form covariance update and a check that
-    /// rejects a covariance that is not PSD to working precision.
+    /// Uses the safeguards in [`update_options`](Self::update_options). With
+    /// the `stable-update` feature, which is in the default features, the
+    /// default is [`UpdateOptions::checked`]: the Joseph-form covariance update
+    /// and a check that rejects a covariance that is not PSD to working
+    /// precision. Without the feature the default is [`UpdateOptions::fast`].
+    /// To get the other behaviour, turn the feature on or off, or set the
+    /// options on the builder or with [`update_with`](Self::update_with).
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
         self.update_with(measurement, self.update_options)
     }

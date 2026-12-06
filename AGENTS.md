@@ -28,12 +28,12 @@ Each is pinned by a named test. A change that breaks one is a regression.
 - A predict or update never commits a non-finite estimate, and a refused update leaves the filter unchanged: `spec_change_predict_never_commits_non_finite_estimate`, `spec_change_update_never_commits_non_finite_estimate`.
 - The covariance stays symmetric and positive semi-definite through ill-conditioned updates: `spec_change_covariance_stays_psd_ill_conditioned_f64` and its `f32` twin.
 - Nothing reachable from the public API panics on bad input: [tests/audit_inputs_and_panics.rs](tests/audit_inputs_and_panics.rs).
-- The innovation covariance is factored and solved, never inverted ([src/kernels.rs](src/kernels.rs)). The Joseph-form update is the default and can be turned off through `UpdateOptions` ([src/types.rs](src/types.rs)).
+- The innovation covariance is factored and solved, never inverted ([src/kernels.rs](src/kernels.rs)). With the `stable-update` feature (on by default), the Joseph-form update with a PSD check is the default; it can be turned off through `UpdateOptions` ([src/types.rs](src/types.rs)).
 
 ## Code conventions
 
 - Filters are generic over `KalmanScalar`, never over a concrete float. Every code path must compile with `--no-default-features --features libm` as well as with `std`; CI builds both, including the bare-metal targets.
-- A new optional dependency is a named feature. A feature may be on by default only when turning it off changes nothing but speed.
+- A new optional dependency is a named feature. A feature may be on by default only when turning it off changes nothing but speed. The one exception is `stable-update`, which selects the default update ([its note](.agents/notes/implemented/2026-12-06-stable-update-feature.md)).
 - Fallible constructors are named `try_new` and return `KalmanResult`. The builder's `build` validates dimensions and returns `Result`.
 - An ignored test states why in words, and names the issue that owns it: `#[ignore = "DES-153: 1.x allocates on every predict/update"]`. The words have to make sense without the issue. Never delete a `spec_change_*` test to make a change pass; change the note and the test together, and say so in the Agent Note.
 - Do not add a dependency to delete a few lines. Add one when it deletes a whole implementation and the tests that covered it.

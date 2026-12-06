@@ -263,9 +263,13 @@ where
 
     /// Update step: incorporate measurement to correct state estimate.
     ///
-    /// Uses the safeguards in [`update_options`](Self::update_options). By
-    /// default that is the Joseph-form covariance update and a check that
-    /// rejects a covariance that is not PSD to working precision.
+    /// Uses the safeguards in [`update_options`](Self::update_options). With
+    /// the `stable-update` feature, which is in the default features, the
+    /// default is [`UpdateOptions::checked`]: the Joseph-form covariance update
+    /// and a check that rejects a covariance that is not PSD to working
+    /// precision. Without the feature the default is [`UpdateOptions::fast`].
+    /// To get the other behaviour, turn the feature on or off, or set the
+    /// options on the builder or with [`update_with`](Self::update_with).
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
         self.update_with(measurement, self.update_options)
     }
@@ -550,9 +554,9 @@ where
     /// Runs the same math as [`KalmanFilter::update`] (Cholesky solve with S,
     /// and the safeguards in [`update_options`](Self::update_options)) on
     /// stack storage, with no heap allocation. An update that would produce a
-    /// non-finite estimate, or with the default options a covariance that is
-    /// not PSD to working precision, returns an error and leaves the filter
-    /// unchanged.
+    /// non-finite estimate, or with [`UpdateOptions::checked`] (the default
+    /// with the `stable-update` feature) a covariance that is not PSD to
+    /// working precision, returns an error and leaves the filter unchanged.
     pub fn update(&mut self, measurement: &SVector<T, M>) -> KalmanResult<()> {
         self.update_with(measurement, self.update_options)
     }

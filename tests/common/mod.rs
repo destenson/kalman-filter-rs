@@ -1,7 +1,9 @@
 //! Adapter that gives the 1.x `KalmanFilter` the constructor and method
 //! shape of the 2.0 `LinearKalmanFilter`, so tests written for the 2.0 line
-//! can run unchanged against 1.x. It adds no behavior: every call forwards
-//! to `kalman_filters::filter::KalmanFilter`.
+//! can run unchanged against 1.x. Every call forwards to
+//! `kalman_filters::filter::KalmanFilter`. The filter is built with
+//! `UpdateOptions::checked()`, the update the 2.0 tests assume, so the tests
+//! give the same results whether or not the `stable-update` feature is on.
 #![allow(dead_code)]
 
 pub mod linear {
@@ -34,7 +36,10 @@ pub mod linear {
                 h.to_vec(),
                 r.to_vec(),
             )
-            .map(|inner| Self { inner })
+            .map(|mut inner| {
+                inner.update_options = kalman_filters::UpdateOptions::checked();
+                Self { inner }
+            })
         }
 
         /// The wrapped 1.x filter, for 1.x APIs that take `&KalmanFilter`.

@@ -18,15 +18,23 @@ pub use crate::error::{KalmanError, KalmanResult};
 /// built with [`UpdateOptions::fast`] can still run one update with
 /// [`UpdateOptions::checked`], and a default filter one with `fast`.
 ///
-/// The default is [`UpdateOptions::checked`]: the Joseph-form covariance
-/// update followed by a check that the new covariance is PSD to working
-/// precision. [`UpdateOptions::fast`] turns both off: the update is cheaper,
-/// but on ill-conditioned models (for example R far below H P Hᵀ) rounding can
-/// leave the covariance indefinite, and nothing reports it. A non-finite
-/// result is always rejected.
+/// The default depends on the `stable-update` Cargo feature, which is in the
+/// crate's default features:
 ///
-/// The default is planned to become [`UpdateOptions::fast`] in a future major
-/// release; in 1.x it stays [`UpdateOptions::checked`].
+/// - With `stable-update` (the default build), the default is
+///   [`UpdateOptions::checked`]: the Joseph-form covariance update followed by
+///   a check that the new covariance is PSD to working precision.
+/// - Without it (`default-features = false` and the feature not added), the
+///   default is [`UpdateOptions::fast`], which turns both off: the update is
+///   cheaper, but on ill-conditioned models (for example R far below H P Hᵀ)
+///   rounding can leave the covariance indefinite, and nothing reports it.
+///
+/// To keep the checked default in a build without the default features, add
+/// `stable-update` to its features. To get the other preset whatever the
+/// features, set it explicitly on the filter or pass it to `update_with`.
+/// Because Cargo features are additive, another crate in the dependency graph
+/// that turns `stable-update` on also gives this crate the checked default.
+/// A non-finite result is always rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UpdateOptions {
@@ -45,9 +53,18 @@ impl Default for UpdateOptions {
 }
 
 impl UpdateOptions {
-    /// The default: the same as [`UpdateOptions::checked`].
+    /// The default: [`UpdateOptions::checked`] when the `stable-update`
+    /// feature is on (it is in the default features), and
+    /// [`UpdateOptions::fast`] when it is off.
     pub const fn new() -> Self {
-        Self::checked()
+        #[cfg(feature = "stable-update")]
+        {
+            Self::checked()
+        }
+        #[cfg(not(feature = "stable-update"))]
+        {
+            Self::fast()
+        }
     }
 
     /// Joseph-form covariance update and PSD check.

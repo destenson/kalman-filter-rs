@@ -1,5 +1,5 @@
-//! `UpdateOptions` and `update_with`: the default is unchanged, the simple
-//! form agrees with Joseph on a benign model, and turning the PSD check off
+//! `UpdateOptions` and `update_with`: the default follows the `stable-update`
+//! feature, the simple form agrees with Joseph on a benign model, and turning the PSD check off
 //! accepts what the check would reject. A filter built with stored options
 //! uses them in plain `update`.
 
@@ -48,19 +48,28 @@ fn det2(p: &[f64]) -> f64 {
 }
 
 #[test]
-fn default_options_are_joseph_with_psd_check() {
-    let o = UpdateOptions::default();
-    assert!(o.joseph_form && o.check_psd);
-    assert_eq!(o, UpdateOptions::new());
-    assert_eq!(o, UpdateOptions::checked());
+fn presets_and_builder_methods_agree() {
+    let c = UpdateOptions::checked();
+    assert!(c.joseph_form && c.check_psd);
     let f = UpdateOptions::fast();
     assert!(!f.joseph_form && !f.check_psd);
-    assert_eq!(
-        UpdateOptions::new()
-            .with_joseph_form(false)
-            .with_psd_check(false),
-        f
-    );
+    assert_eq!(c.with_joseph_form(false).with_psd_check(false), f);
+    assert_eq!(f.with_joseph_form(true).with_psd_check(true), c);
+    assert_eq!(UpdateOptions::default(), UpdateOptions::new());
+}
+
+#[cfg(feature = "stable-update")]
+#[test]
+fn default_options_are_joseph_with_psd_check() {
+    assert_eq!(UpdateOptions::default(), UpdateOptions::checked());
+    assert_eq!(cv().update_options, UpdateOptions::checked());
+}
+
+#[cfg(not(feature = "stable-update"))]
+#[test]
+fn default_options_are_fast_without_stable_update() {
+    assert_eq!(UpdateOptions::default(), UpdateOptions::fast());
+    assert_eq!(cv().update_options, UpdateOptions::fast());
 }
 
 #[test]
@@ -79,10 +88,11 @@ fn update_equals_update_with_default_bit_for_bit() {
 #[test]
 fn simple_form_matches_joseph_on_a_benign_model() {
     for opts in [
-        UpdateOptions::new().with_joseph_form(false),
+        UpdateOptions::checked().with_joseph_form(false),
         UpdateOptions::fast(),
     ] {
         let (mut j, mut s) = (cv(), cv());
+        j.update_options = UpdateOptions::checked();
         for k in 0..100 {
             j.predict();
             s.predict();
@@ -100,6 +110,7 @@ fn simple_form_matches_joseph_on_a_benign_model() {
 #[test]
 fn joseph_keeps_the_ill_conditioned_case_psd() {
     let mut kf = ill_conditioned();
+    kf.update_options = UpdateOptions::checked();
     kf.update(&[0.0]).unwrap();
     assert!(kf.P[0] >= 0.0 && kf.P[3] >= 0.0);
 }
@@ -108,7 +119,7 @@ fn joseph_keeps_the_ill_conditioned_case_psd() {
 fn psd_check_rejects_an_indefinite_simple_update_and_leaves_the_filter_unchanged() {
     let mut kf = ill_conditioned();
     let before = (kf.x.clone(), kf.P.clone());
-    let e = kf.update_with(&[0.0], UpdateOptions::new().with_joseph_form(false));
+    let e = kf.update_with(&[0.0], UpdateOptions::checked().with_joseph_form(false));
     assert!(matches!(e, Err(KalmanError::SingularMatrix)), "{e:?}");
     assert_eq!((kf.x.clone(), kf.P.clone()), before);
 }
@@ -181,6 +192,7 @@ fn update_uses_the_stored_options_and_update_with_overrides_them() {
         assert_eq!((&stored.x, &stored.P), (&per_call.x, &per_call.P));
     }
     let mut reference = cv();
+    reference.update_options = UpdateOptions::checked();
     for k in 0..50 {
         reference.predict();
         reference.update(&[(k as f64 * 0.3).sin()]).unwrap();
