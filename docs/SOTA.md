@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with widely used libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run, it was benchmarked with the same model and sizes on one of two machines. Each set of tables names its machine and includes `kalman_filters` measured on that machine, so ratios are only compared within one machine. Everything else is marked as not measured.
+This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with widely used libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run, it was benchmarked with the same model and sizes on the same machine; everything else is marked as not measured.
 
 Last updated 2026-12-06, for `kalman_filters` 1.1.1.
 
@@ -10,12 +10,12 @@ Last updated 2026-12-06, for `kalman_filters` 1.1.1.
 
 - `kalman_filters` has the widest range of filter types of any general-purpose crate: KF, EKF, UKF, CKF, information (including extended, sparse and distributed/consensus forms), ensemble and particle filters. No other crate in the survey covers CKF, EnKF and distributed information filtering together.
 - It is behind the state of the art in four areas:
-  - **Speed.** On the linear and extended filters it is 3 to 9 times slower than the fastest crate, and about 1.7 to 1.9 times slower than smelly's dynamically sized filters, which have the same kind of runtime-sized API. Its UKF is closer: 1.7 times slower than the fastest at n = 32, and faster there than kfilter, typed-kalman and smelly's static UKF.
-  - **Static sizes.** Only the linear filter has a statically sized form (`StaticKalmanFilter`, behind the `nalgebra` feature), and it is no faster than the `Vec`-based filter. Most competitors are built on const generics or nalgebra's generic dimensions throughout.
+  - **Speed.** On the linear and extended filters it is 2.7 to 13 times slower than the fastest crate, and 1.5 to 3.2 times slower than smelly's dynamically sized filters, which have the same kind of runtime-sized API. Its UKF is closer: 1.6 times slower than the fastest at n = 32, and faster there than kfilter, typed-kalman and smelly's static UKF.
+  - **Static sizes.** Only the linear filter has a statically sized form (`StaticKalmanFilter`, behind the `nalgebra` feature), and it is faster than the `Vec`-based filter only at small sizes: 1.8 times at n = 4, and no faster at n = 32. Most competitors are built on const generics or nalgebra's generic dimensions throughout.
   - **Smoothers and numerically robust forms.** It has no RTS or fixed-lag smoother, and no square-root or UD form. adskalman, kalmanfilt, minikalman, typed-kalman and bayes_estimate each have at least one of these.
   - **Embedded.** The crate builds for `no_std` targets but needs a global allocator, and the particle and ensemble filters need `std`. minikalman, typed-kalman, kfilter and adskalman run without an allocator.
 - The `serde` feature exists, but in 1.1.1 no type implements `Serialize` or `Deserialize`. Among the main crates below, only kfilter has working serde support.
-- Against other languages, the fastest C and C++ libraries (mherb/kalman, TinyEKF) are in the same range as the fastest Rust crates, and 1.2 to 11 times faster than `kalman_filters`. OpenCV's linear filter is slower than ours at n = 4 and 12 but faster at n = 32; Apache Commons Math's is slower at every size. FilterPy in Python is 27 to 64 times slower than ours at n = 4, but its linear filter and EKF are faster than ours at n = 32, where NumPy's matrix products dominate.
+- Against other languages, the fastest C and C++ libraries (mherb/kalman, TinyEKF) are in the same range as the fastest Rust crates, and 1.1 to 14 times faster than `kalman_filters`. OpenCV's linear filter is slower than ours at n = 4 and 12 but faster at n = 32; Apache Commons Math's is slower at every size. FilterPy in Python is 30 to 78 times slower than ours at n = 4, but its linear filter and EKF are faster than ours at n = 32, where NumPy's matrix products dominate. LowLevelParticleFilters.jl with static arrays is 3.7 to 4.4 times faster than ours at n = 4, and FKF in R is 2.9 times faster on the linear filter at n = 32.
 - In features, FilterPy, LowLevelParticleFilters.jl and MATLAB's tracking filters offer what `kalman_filters` lacks: smoothers, IMM, and (FilterPy and LowLevelParticleFilters.jl) square-root forms, alongside ensemble or particle filters.
 
 ## Rust Ecosystem Comparison
@@ -87,10 +87,10 @@ Navigation and attitude crates that embed a Kalman filter for one fixed model (e
 
 #### Setup
 
-- One iteration is one predict step and one update step, measured with criterion 0.7 (500 ms warm-up, 2 s measurement, 40 samples). Each table cell is the mean of two full runs; the two runs agreed within 5% on all but one cell (9%).
+- One iteration is one predict step and one update step, measured with criterion 0.7 (500 ms warm-up, 2 s measurement, 40 samples). Each table cell is the mean of two full runs; the two runs agreed within 5% on all but five cells, the largest difference being 16% (minikalman at n = 4).
 - Model: constant velocity with `axes` independent axes, state `[p0, v0, p1, v1, …]` with n = 2·axes, positions measured (m = n/2). Q = 10⁻³·I, R = 0.1·I, P₀ = I, dt = 0.1, every measurement component 1.0. Sizes: n = 4, 12 and 32.
 - EKF: the same linear model passed as a nonlinear model with constant Jacobians, so it measures each crate's EKF overhead. UKF: Merwe scaled sigma points with α = 0.1, β = 2, κ = 0, and the process and measurement functions passed as closures or model types.
-- f64 throughout. Release profile, Rust 1.97.0, x86-64 Linux, a 4-core Intel Xeon virtual machine. Absolute times will differ on other machines; the ratios are what matter.
+- f64 throughout. Bench profile, Rust 1.97.1, x86-64 Linux, on an AMD Ryzen Threadripper PRO 3955WX (16 cores), with every benchmark process pinned to one core with `taskset`. Absolute times will differ on other machines; the ratios are what matter.
 - Versions: kalman_filters 1.1.1 (with the `nalgebra` feature for `StaticKalmanFilter`), smelly 0.2.0, adskalman 0.18.0, kfilter 0.5.1, typed-kalman 0.1.1, minikalman 0.9.1 (`std` feature; filters built with its `alloc` builders, so the fixed-size buffers sit on the heap).
 - Agreement check: after 200 steps of the same measurement sequence, the linear filters of kalman_filters (both forms), smelly, kfilter, typed-kalman and minikalman, and the UKFs of kalman_filters and smelly, all end with the same state and covariance to six significant digits. adskalman and the other EKF and UKF implementations were not part of that check.
 
@@ -102,34 +102,34 @@ Time per predict + update, lower is better. The factor in brackets is relative t
 
 | Crate | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** (`Vec` API) | 553 ns (8.9×) | 3.72 µs (3.1×) | 41.9 µs (3.2×) |
-| **kalman_filters** `StaticKalmanFilter` | 298 ns (4.8×) | 3.47 µs (2.9×) | 44.3 µs (3.4×) |
-| smelly (dynamic) | 312 ns (5.0×) | 1.98 µs (1.7×) | 13.0 µs (fastest) |
-| smelly (static) | 103 ns (1.7×) | 1.19 µs (fastest) | 20.1 µs (1.5×) |
-| adskalman | 163 ns (2.6×) | 2.25 µs (1.9×) | 33.9 µs (2.6×) |
-| kfilter | 62 ns (fastest) | 1.55 µs (1.3×) | 24.7 µs (1.9×) |
-| typed-kalman | 138 ns (2.2×) | 2.40 µs (2.0×) | 34.2 µs (2.6×) |
-| minikalman | 114 ns (1.8×) | 1.91 µs (1.6×) | 29.2 µs (2.2×) |
+| **kalman_filters** (`Vec` API) | 904 ns (13×) | 4.65 µs (2.8×) | 56.0 µs (3.2×) |
+| **kalman_filters** `StaticKalmanFilter` | 509 ns (7.3×) | 4.26 µs (2.5×) | 58.1 µs (3.3×) |
+| smelly (dynamic) | 541 ns (7.8×) | 3.14 µs (1.9×) | 17.8 µs (fastest) |
+| smelly (static) | 116 ns (1.7×) | 1.67 µs (fastest) | 25.0 µs (1.4×) |
+| adskalman | 140 ns (2.0×) | 2.93 µs (1.7×) | 42.2 µs (2.4×) |
+| kfilter | 69 ns (fastest) | 2.08 µs (1.2×) | 31.3 µs (1.8×) |
+| typed-kalman | 140 ns (2.0×) | 3.20 µs (1.9×) | 44.4 µs (2.5×) |
+| minikalman | 170 ns (2.4×) | 2.75 µs (1.6×) | 38.0 µs (2.1×) |
 
 ##### Extended Kalman filter
 
 | Crate | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** (`Vec` API) | 595 ns (8.4×) | 3.73 µs (3.0×) | 42.3 µs (3.2×) |
-| smelly (dynamic) | 317 ns (4.5×) | 2.06 µs (1.7×) | 13.0 µs (fastest) |
-| smelly (static) | 108 ns (1.5×) | 1.23 µs (fastest) | 19.5 µs (1.5×) |
-| kfilter | 71 ns (fastest) | 1.63 µs (1.3×) | 26.3 µs (2.0×) |
-| typed-kalman | 135 ns (1.9×) | 2.43 µs (2.0×) | 34.7 µs (2.7×) |
+| **kalman_filters** (`Vec` API) | 986 ns (11×) | 4.65 µs (2.7×) | 56.1 µs (3.2×) |
+| smelly (dynamic) | 560 ns (6.3×) | 3.05 µs (1.8×) | 17.7 µs (fastest) |
+| smelly (static) | 120 ns (1.3×) | 1.71 µs (fastest) | 25.4 µs (1.4×) |
+| kfilter | 89 ns (fastest) | 2.28 µs (1.3×) | 33.1 µs (1.9×) |
+| typed-kalman | 142 ns (1.6×) | 3.22 µs (1.9×) | 43.9 µs (2.5×) |
 
 ##### Unscented Kalman filter
 
 | Crate | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** (`Vec` API) | 1.68 µs (5.5×) | 8.75 µs (2.2×) | 73.9 µs (1.7×) |
-| smelly (dynamic) | 980 ns (3.2×) | 5.70 µs (1.5×) | 43.3 µs (fastest) |
-| smelly (static) | 308 ns (fastest) | 4.14 µs (1.1×) | 84.5 µs (2.0×) |
-| kfilter | 329 ns (1.1×) | 3.91 µs (fastest) | 79.3 µs (1.8×) |
-| typed-kalman | 316 ns (1.0×) | 5.87 µs (1.5×) | 123 µs (2.8×) |
+| **kalman_filters** (`Vec` API) | 2.45 µs (6.9×) | 11.0 µs (2.0×) | 90.5 µs (1.6×) |
+| smelly (dynamic) | 1.50 µs (4.2×) | 7.07 µs (1.3×) | 55.4 µs (fastest) |
+| smelly (static) | 408 ns (1.1×) | 5.97 µs (1.1×) | 118 µs (2.1×) |
+| kfilter | 357 ns (fastest) | 5.61 µs (fastest) | 116 µs (2.1×) |
+| typed-kalman | 367 ns (1.0×) | 8.57 µs (1.5×) | 169 µs (3.0×) |
 
 #### Not measured
 
@@ -141,7 +141,7 @@ Time per predict + update, lower is better. The factor in brackets is relative t
 
 - The crates do not all do the same arithmetic. kalman_filters, adskalman, typed-kalman and minikalman use the Joseph-form covariance update by default. smelly and kfilter use the shorter `P − KHP` form and then symmetrize P, which costs fewer matrix products. kfilter also inverts the innovation covariance explicitly, where the others factor it.
 - At n = 32 the dynamically sized filters (smelly dynamic, and kalman_filters for the UKF) beat the statically sized ones. The cause was not profiled for this comparison; large static matrices are copied on the stack, and nalgebra uses different matrix-product code for dynamic sizes.
-- kalman_filters' `Vec` API does its own linear algebra and allocates new vectors and matrices in every predict and update step, which dominates at small sizes. Its `StaticKalmanFilter` halves the time at n = 4 but stays 3 times slower than smelly's static filter.
+- kalman_filters' `Vec` API does its own linear algebra and allocates new vectors and matrices in every predict and update step, which dominates at small sizes. Its `StaticKalmanFilter` takes about half the time at n = 4 but stays more than 4 times slower than smelly's static filter.
 
 ### Where kalman_filters stands
 
@@ -187,11 +187,15 @@ The libraries below were chosen as the most used or most complete general-purpos
 
 #### Setup
 
-- Same model, sizes and machine as the Rust benchmarks above: constant velocity, n = 4, 12 and 32, Q = 10⁻³·I, R = 0.1·I, P₀ = I, dt = 0.1, every measurement 1.0, f64 throughout, and UKF parameters α = 0.1, β = 2, κ = 0. One iteration is one predict and one update.
-- Timing outside Rust: a 0.5 s warm-up (2 s for Java), then 40 samples of about 50 ms each; the cell is the median time per iteration, and the mean of two runs. For Java it is the median of four JVM runs, because the first run was up to 1.9 times slower. The Rust cells are the criterion means from the tables above. The two methods agree closely for steady loops like these, but they are not identical.
-- Toolchains: g++ 13.3 with `-O3 -DNDEBUG` and no `-march=native` (Rust was also built for generic x86-64), Eigen 3.4.0, OpenCV 4.6.0 (Ubuntu package), mherb/kalman at commit 9f40c2f, TinyEKF at commit ba0d2a9, Python 3.13 with NumPy 2.5.3 (OpenBLAS 0.3.34), FilterPy 2.0.0, pykalman 0.11.2, OpenJDK 21.0.13 with commons-math3 3.6.1.
+- Same model, sizes and machine as the Rust benchmarks above: constant velocity, n = 4, 12 and 32, Q = 10⁻³·I, R = 0.1·I, P₀ = I, dt = 0.1, every measurement 1.0, f64 throughout, and UKF parameters α = 0.1, β = 2, κ = 0. One iteration is one predict and one update. Every process was pinned to one core, and the BLAS libraries of Python, Julia and Octave were limited to one thread.
+- Timing outside Rust: a 0.5 s warm-up (2 s for Java), then 40 samples of about 50 ms each; the cell is the median time per iteration, and the mean of two runs, which agreed within 5% on every cell. For Java it is the median of four JVM runs, because single JVM runs vary more. The Rust cells are the criterion means from the tables above. The two methods agree closely for steady loops like these, but they are not identical: timing `kalman_filters` with the same loop as the other languages gives times between equal and 13% higher than criterion.
+- Toolchains: g++ 13.3 with `-O3 -DNDEBUG` and no `-march=native` (Rust was also built for generic x86-64), Eigen 3.4.0, OpenCV 4.6.0 (Ubuntu package), mherb/kalman at commit 9f40c2f, TinyEKF at commit ba0d2a9, Python 3.13.9 with NumPy 2.5.3 (OpenBLAS 0.3.34), FilterPy 2.0.0, pykalman 0.11.2, OpenJDK 21.0.13 with commons-math3 3.6.1, Julia 1.13.4 with [LowLevelParticleFilters.jl] 3.40.0 and StaticArrays 1.9.26, GNU Octave 8.4.0, and R 4.3.3 with [FKF] 0.2.6, [KFAS] 1.6.0 and [dlm] 1.1.6.1.
 - The EKF rows of mherb/kalman and TinyEKF also serve as their linear filters, because neither has a separate linear KF.
-- Agreement check: after 200 steps of the same measurement sequence, OpenCV, mherb/kalman (EKF and UKF), TinyEKF, FilterPy (KF, EKF and UKF), pykalman and Commons Math all end with the same state as the Rust crates, to six significant digits, and the same covariance, except mherb/kalman's UKF. Its covariance is larger by exactly Q, which suggests it adds the process noise at a different point in the cycle.
+- LowLevelParticleFilters.jl is called with `predict!` then `correct!`. It was run with ordinary `Matrix` arrays and with `SMatrix` static arrays (sizes fixed at compile time); static arrays were not run at n = 32, where StaticArrays' own guidance is to use ordinary arrays. The EKF is given constant Jacobian functions, so no automatic differentiation is timed. Its linear update is `(I − KH)P`, symmetrised, and each update also computes the measurement log-likelihood.
+- LowLevelParticleFilters.jl 3.40.0's UKF throws at n = 12 and 32 with these parameters: for more than 8 states, with a negative centre weight (which α = 0.1 gives), its covariance routine scales an immutable static matrix in place. The UKF cells at n = 12 and 32 pass a copy of the library's own covariance routine with only that product made mutable, through the filter's `state_cov` and `cov` options.
+- Octave's control package only designs steady-state gains (`kalman`, `dlqe`), so the Octave rows are a hand-written predict and update loop, not a library: Cholesky-based gain, `(I − KH)P` symmetrised for the KF and EKF, and `P − KSKᵀ` for the UKF. They show what a straightforward Octave script costs, not what MATLAB's tracking filters cost.
+- FKF, KFAS and dlm offer only the linear filter, and all three filter a whole series per call with no single predict-and-update step. Each sample times one call over 200 measurements, and the cell is that time divided by 200. KFAS was called through `KFS` with smoothing off.
+- Agreement check: after 200 steps of the same measurement sequence, OpenCV, mherb/kalman (EKF and UKF), TinyEKF, FilterPy (KF, EKF and UKF), pykalman, Commons Math, LowLevelParticleFilters.jl (every row), the Octave loops, FKF, KFAS and dlm all end with the same state as the Rust crates, to six significant digits, and the same covariance, except mherb/kalman's UKF. Its covariance is larger by exactly Q, which suggests it adds the process noise at a different point in the cycle.
 
 #### Results
 
@@ -201,76 +205,43 @@ Time per predict + update, lower is better. The factor in brackets is relative t
 
 | Library | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 553 ns (8.9×) | 3.72 µs (3.1×) | 41.9 µs (3.2×) |
-| Fastest Rust crate | 62 ns, kfilter (fastest) | 1.19 µs, smelly static (fastest) | 13.0 µs, smelly dynamic (fastest) |
-| OpenCV `cv::KalmanFilter` (C++) | 2.56 µs (40.9×) | 4.54 µs (3.8×) | 28.6 µs (2.2×) |
-| Apache Commons Math (Java) | 1.79 µs (28.7×) | 10.3 µs (8.7×) | 96.2 µs (7.4×) |
-| FilterPy (Python) | 15.2 µs (244×) | 17.0 µs (14.2×) | 30.6 µs (2.4×) |
-| pykalman (Python) | 219 µs (3501×) | 220 µs (185×) | 233 µs (18.0×) |
+| **kalman_filters** 1.1.1 (Rust) | 904 ns (13×) | 4.65 µs (3.0×) | 56.0 µs (3.2×) |
+| Fastest Rust crate | 69 ns, kfilter (fastest) | 1.67 µs, smelly static (1.1×) | 17.8 µs, smelly dynamic (fastest) |
+| OpenCV `cv::KalmanFilter` (C++) | 3.65 µs (53×) | 5.87 µs (3.8×) | 35.1 µs (2.0×) |
+| Apache Commons Math (Java) | 3.03 µs (44×) | 20.8 µs (14×) | 287 µs (16×) |
+| FilterPy (Python) | 27.6 µs (398×) | 32.2 µs (21×) | 52.0 µs (2.9×) |
+| pykalman (Python) | 329 µs (4747×) | 334 µs (217×) | 350 µs (20×) |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 206 ns (3.0×) | 1.54 µs (fastest) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.41 µs (35×) | 5.17 µs (3.4×) | 25.9 µs (1.5×) |
+| FKF (R, per step of a 200-step call) | 1.78 µs (26×) | 4.01 µs (2.6×) | 19.3 µs (1.1×) |
+| KFAS (R, per step of a 200-step call) | 3.30 µs (48×) | 6.58 µs (4.3×) | 30.1 µs (1.7×) |
+| dlm (R, per step of a 200-step call) | 7.42 µs (107×) | 37.2 µs (24×) | 274 µs (15×) |
+| Hand-written loop (Octave) | 39.6 µs (572×) | 47.3 µs (31×) | 69.7 µs (3.9×) |
 
 #### Extended Kalman filter
 
 | Library | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 595 ns (9.0×) | 3.73 µs (3.0×) | 42.3 µs (3.2×) |
-| Fastest Rust crate | 71 ns, kfilter (1.1×) | 1.23 µs, smelly static (fastest) | 13.0 µs, smelly dynamic (fastest) |
-| mherb/kalman (C++, Eigen) | 66 ns (fastest) | 2.81 µs (2.3×) | 35.4 µs (2.7×) |
-| TinyEKF (C) | 86 ns (1.3×) | 1.25 µs (1.0×) | 36.4 µs (2.8×) |
-| FilterPy (Python) | 18.0 µs (273×) | 19.1 µs (15.6×) | 29.4 µs (2.3×) |
+| **kalman_filters** 1.1.1 (Rust) | 986 ns (14×) | 4.65 µs (2.7×) | 56.1 µs (3.2×) |
+| Fastest Rust crate | 89 ns, kfilter (1.3×) | 1.71 µs, smelly static (fastest) | 17.7 µs, smelly dynamic (fastest) |
+| mherb/kalman (C++, Eigen) | 71 ns (fastest) | 3.77 µs (2.2×) | 39.0 µs (2.2×) |
+| TinyEKF (C) | 89 ns (1.3×) | 1.79 µs (1.0×) | 49.2 µs (2.8×) |
+| FilterPy (Python) | 33.8 µs (477×) | 37.7 µs (22×) | 53.6 µs (3.0×) |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 264 ns (3.7×) | 2.40 µs (1.4×) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.36 µs (33×) | 5.27 µs (3.1×) | 27.4 µs (1.6×) |
+| Hand-written loop (Octave) | 47.7 µs (673×) | 56.5 µs (33×) | 79.6 µs (4.5×) |
 
 #### Unscented Kalman filter
 
 | Library | n = 4 | n = 12 | n = 32 |
 |---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 1.68 µs (10.7×) | 8.75 µs (2.6×) | 73.9 µs (1.7×) |
-| Fastest Rust crate | 308 ns, smelly static (2.0×) | 3.91 µs, kfilter (1.2×) | 43.3 µs, smelly dynamic (fastest) |
-| mherb/kalman (C++, Eigen) | 157 ns (fastest) | 3.36 µs (fastest) | 43.9 µs (1.0×) |
-| FilterPy (Python) | 107 µs (680×) | 214 µs (63.7×) | 528 µs (12.2×) |
-
-#### Julia, Octave and R, measured on a workstation
-
-These were measured on a different machine from every table above, so they get their own tables. The reference row is `kalman_filters` re-run on the same machine with the same timing loop, and the factor in brackets is relative to it: below 1× means faster than `kalman_filters`.
-
-- Machine: AMD Ryzen Threadripper PRO 3955WX (16 cores), x86-64 Linux. Every process was pinned to one core with `taskset`, and the BLAS libraries of Julia and Octave were limited to one thread.
-- Model, sizes, f64 and UKF parameters as in the setup above. Timing: a 0.5 s warm-up, then 40 samples of about 50 ms each; the cell is the median time per iteration, and the mean of two runs. The two runs agreed within 5% on every cell.
-- Reference: `kalman_filters` 1.1.1 from crates.io with default features, Rust 1.97.1, timed by a plain loop with the same warm-up and sampling instead of criterion.
-- Julia 1.13.4 with [LowLevelParticleFilters.jl] 3.40.0 and StaticArrays 1.9.26, calling `predict!` then `correct!`. It was run twice: with ordinary `Matrix` arrays, and with `SMatrix` static arrays (sizes fixed at compile time) at n = 4 and 12. Static arrays were not run at n = 32, where StaticArrays' own guidance is to use ordinary arrays. The EKF is given constant Jacobian functions, so no automatic differentiation is timed. Its linear update is `(I − KH)P`, symmetrised, and each update also computes the measurement log-likelihood.
-- LowLevelParticleFilters.jl 3.40.0's UKF throws at n = 12 and 32 with these parameters: for more than 8 states, with a negative centre weight (which α = 0.1 gives), its covariance routine scales an immutable static matrix in place. The UKF cells at n = 12 and 32 pass a copy of the library's own covariance routine with only that product made mutable, through the filter's `state_cov` and `cov` options.
-- GNU Octave 8.4.0. Octave's control package only designs steady-state gains (`kalman`, `dlqe`), so the Octave rows are a hand-written predict and update loop, not a library: Cholesky-based gain, `(I − KH)P` symmetrised for the KF and EKF, and `P − KSKᵀ` for the UKF. They show what a straightforward Octave script costs, not what MATLAB's tracking filters cost.
-- R 4.3.3 with [FKF] 0.2.6, [KFAS] 1.6.0 and [dlm] 1.1.6.1, linear filter only; none of them offers an EKF or UKF. All three filter a whole series per call and have no single predict-and-update step, so each sample times one call over 200 measurements and the cell is that time divided by 200. KFAS was called through `KFS` with smoothing off.
-- Agreement check: after 200 steps, every Julia, Octave and R filter ends with the same state and covariance as `kalman_filters` to six significant digits.
-
-Linear Kalman filter:
-
-| Library | n = 4 | n = 12 | n = 32 |
-|---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 1.02 µs | 4.76 µs | 59.9 µs |
-| LowLevelParticleFilters.jl, static arrays (Julia) | 206 ns (0.20×) | 1.54 µs (0.32×) | not run |
-| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.41 µs (2.4×) | 5.17 µs (1.1×) | 25.9 µs (0.43×) |
-| FKF (R, per step of a 200-step call) | 1.78 µs (1.8×) | 4.01 µs (0.84×) | 19.3 µs (0.32×) |
-| KFAS (R, per step of a 200-step call) | 3.30 µs (3.2×) | 6.58 µs (1.4×) | 30.1 µs (0.50×) |
-| dlm (R, per step of a 200-step call) | 7.42 µs (7.3×) | 37.2 µs (7.8×) | 274 µs (4.6×) |
-| Hand-written loop (Octave) | 39.6 µs (39×) | 47.3 µs (9.9×) | 69.7 µs (1.2×) |
-
-Extended Kalman filter:
-
-| Library | n = 4 | n = 12 | n = 32 |
-|---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 1.08 µs | 5.23 µs | 63.0 µs |
-| LowLevelParticleFilters.jl, static arrays (Julia) | 264 ns (0.24×) | 2.40 µs (0.46×) | not run |
-| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 2.36 µs (2.2×) | 5.27 µs (1.0×) | 27.4 µs (0.43×) |
-| Hand-written loop (Octave) | 47.7 µs (44×) | 56.5 µs (11×) | 79.6 µs (1.3×) |
-
-Unscented Kalman filter:
-
-| Library | n = 4 | n = 12 | n = 32 |
-|---|---:|---:|---:|
-| **kalman_filters** 1.1.1 (Rust) | 2.49 µs | 11.1 µs | 90.3 µs |
-| LowLevelParticleFilters.jl, static arrays (Julia) | 554 ns (0.22×) | 11.1 µs (1.0×) | not run |
-| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 1.48 µs (0.59×) | 13.9 µs (1.2×) | 70.7 µs (0.78×) |
-| Hand-written loop (Octave) | 91.5 µs (37×) | 116 µs (10×) | 166 µs (1.8×) |
-
-On this machine `kalman_filters` itself took between 1.2 and 1.8 times as long as on the virtual machine above, so absolute times from the two sets of tables should not be compared.
+| **kalman_filters** 1.1.1 (Rust) | 2.45 µs (12×) | 11.0 µs (2.4×) | 90.5 µs (1.9×) |
+| Fastest Rust crate | 357 ns, kfilter (1.7×) | 5.61 µs, kfilter (1.2×) | 55.4 µs, smelly dynamic (1.1×) |
+| mherb/kalman (C++, Eigen) | 211 ns (fastest) | 4.55 µs (fastest) | 48.2 µs (fastest) |
+| FilterPy (Python) | 191 µs (908×) | 393 µs (86×) | 970 µs (20×) |
+| LowLevelParticleFilters.jl, static arrays (Julia) | 554 ns (2.6×) | 11.1 µs (2.4×) | not run |
+| LowLevelParticleFilters.jl, ordinary arrays (Julia) | 1.48 µs (7.0×) | 13.9 µs (3.0×) | 70.7 µs (1.5×) |
+| Hand-written loop (Octave) | 91.5 µs (434×) | 116 µs (25×) | 166 µs (3.4×) |
 
 #### Not measured
 
@@ -282,7 +253,7 @@ On this machine `kalman_filters` itself took between 1.2 and 1.8 times as long a
 #### Reading the numbers
 
 - mherb/kalman and TinyEKF use compile-time sizes and the `P − KHP` covariance update, like the fastest Rust crates, and land in the same range.
-- OpenCV and Commons Math allocate matrices in every call, so their fixed overhead dominates at small sizes. Python libraries pay roughly 15 µs of interpreter and NumPy overhead per step, which is why FilterPy is slow at n = 4 but competitive at n = 32.
+- OpenCV and Commons Math allocate matrices in every call, so their fixed overhead dominates at small sizes. Python libraries pay roughly 25 to 35 µs of interpreter and NumPy overhead per step on this machine, which is why FilterPy is slow at n = 4 but competitive at n = 32.
 - Only pykalman's step-by-step `filter_update` was timed; its batch `filter` method over a whole sequence was not.
 
 ## Practices in other libraries
