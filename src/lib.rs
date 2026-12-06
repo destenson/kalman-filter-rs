@@ -85,6 +85,8 @@ pub mod metrics;
 
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub mod particle;
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+mod rng;
 pub mod scented;
 pub mod types;
 pub mod unscented;

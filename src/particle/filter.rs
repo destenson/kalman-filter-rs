@@ -8,10 +8,11 @@ use crate::prelude::*;
 
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::{One, Zero};
 use rand::distributions::Distribution;
-use rand::{thread_rng, Rng};
+use rand::Rng;
 use rand_distr::Normal;
 
 /// A single particle representing a state hypothesis
@@ -63,6 +64,8 @@ where
     pub ess_threshold: T,
     /// Time step
     pub dt: T,
+    /// Generator for initialization, `predict` and `resample`
+    rng: FilterRng,
 }
 
 impl<T> ParticleFilter<T>
@@ -101,6 +104,30 @@ where
         measurement_noise_std: Vec<T>,
         dt: T,
     ) -> KalmanResult<Self> {
+        Self::initialize_with_rng(
+            state_dim,
+            num_particles,
+            initial_mean,
+            initial_std,
+            process_noise_std,
+            measurement_noise_std,
+            dt,
+            FilterRng::default(),
+        )
+    }
+
+    /// [`Self::initialize`] drawing from `rng`, which the filter keeps.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn initialize_with_rng(
+        state_dim: usize,
+        num_particles: usize,
+        initial_mean: Vec<T>,
+        initial_std: Vec<T>,
+        process_noise_std: Vec<T>,
+        measurement_noise_std: Vec<T>,
+        dt: T,
+        mut filter_rng: FilterRng,
+    ) -> KalmanResult<Self> {
         log_filter_dimensions(state_dim, measurement_noise_std.len(), None);
         debug!(
             "Particle Filter: Initializing with {} particles",
@@ -136,7 +163,7 @@ where
 
         // Initialize particles from initial distribution
         let mut particles = Vec::with_capacity(num_particles);
-        let mut rng = thread_rng();
+        let mut rng = filter_rng.handle();
         let initial_weight = T::one() / T::from(num_particles).unwrap();
         let initial_log_weight = initial_weight.ln();
 
@@ -170,6 +197,7 @@ where
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: T::from(num_particles / 2).unwrap(),
             dt,
+            rng: filter_rng,
         })
     }
 
@@ -193,7 +221,7 @@ where
             state_norm(&mean_state)
         );
 
-        let mut rng = thread_rng();
+        let mut rng = self.rng.handle();
         let mut new_states = Vec::with_capacity(self.particles.len());
 
         for particle in &self.particles {
@@ -478,7 +506,7 @@ where
 
     /// Multinomial resampling
     fn multinomial_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.handle();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -518,7 +546,7 @@ where
 
     /// Systematic resampling (lower variance)
     fn systematic_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.handle();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -555,7 +583,7 @@ where
 
     /// Stratified resampling
     fn stratified_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.handle();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -623,7 +651,7 @@ where
             }
 
             // Sample from residuals
-            let mut rng = thread_rng();
+            let mut rng = self.rng.handle();
             for _ in 0..remaining {
                 let u: f64 = rng.gen();
                 let mut cumsum = 0.0;
@@ -904,5 +932,52 @@ mod tests {
             );
             assert_eq!(weights(&pf), before);
         }
+    }
+
+    /// Builds a seeded filter, runs predict, update and resample with
+    /// `strategy`, and returns the particle states.
+    fn seeded_run(seed: Option<u64>, strategy: ResamplingStrategy) -> Vec<Vec<f64>> {
+        let mut builder = crate::builders::ParticleFilterBuilder::new(2, 64)
+            .initial_mean(vec![0.0, 1.0])
+            .initial_std(vec![1.0, 0.5])
+            .process_noise_std(vec![0.1, 0.1])
+            .measurement_noise_std(vec![0.5])
+            .dt(0.1)
+            .resampling_strategy(strategy);
+        if let Some(seed) = seed {
+            builder = builder.seed(seed);
+        }
+        let mut pf = builder.build().unwrap();
+        let motion = |s: &[f64], dt: f64| vec![s[0] + s[1] * dt, s[1]];
+        let likelihood = |s: &[f64], z: &[f64]| (-0.5 * (s[0] - z[0]).powi(2) / 0.25).exp();
+        for z in [0.1, 0.25, 0.3] {
+            pf.predict(motion);
+            pf.update(&[z], likelihood).unwrap();
+            pf.resample().unwrap();
+        }
+        pf.particles.iter().map(|p| p.state.clone()).collect()
+    }
+
+    #[test]
+    fn test_same_seed_gives_the_same_particles_for_every_strategy() {
+        for strategy in [
+            ResamplingStrategy::Multinomial,
+            ResamplingStrategy::Systematic,
+            ResamplingStrategy::Stratified,
+            ResamplingStrategy::Residual,
+        ] {
+            assert_eq!(
+                seeded_run(Some(7), strategy),
+                seeded_run(Some(7), strategy),
+                "{strategy:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_different_seeds_and_no_seed_give_different_particles() {
+        let strategy = ResamplingStrategy::Systematic;
+        assert_ne!(seeded_run(Some(7), strategy), seeded_run(Some(8), strategy));
+        assert_ne!(seeded_run(None, strategy), seeded_run(None, strategy));
     }
 }
