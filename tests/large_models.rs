@@ -196,3 +196,62 @@ fn large_models_match_the_reference_with_the_simple_form() {
         check(n, m, 0x51ed_270b + i as u64, UpdateOptions::fast());
     }
 }
+
+/// `StaticKalmanFilter` switches to the blocked multiply at a different size
+/// than the `Vec` filter; both paths must agree with it.
+#[cfg(feature = "nalgebra")]
+#[test]
+fn static_filter_matches_the_vec_filter_on_both_sides_of_its_threshold() {
+    use kalman_filters::nalgebra::{SMatrix, SVector};
+    use kalman_filters::StaticKalmanFilter;
+
+    fn run<const M: usize, const N: usize>(seed: u64, options: UpdateOptions) {
+        let mut rng = Rng(seed);
+        let mut f: Vec<f64> = rng.matrix(N, N).iter().map(|v| v * 0.3).collect();
+        for i in 0..N {
+            f[i * N + i] += 1.0;
+        }
+        let (q, h, r, p0) = (
+            rng.spd(N, 0.1),
+            rng.matrix(M, N),
+            rng.spd(M, 0.5),
+            rng.spd(N, 1.0),
+        );
+        let mut v = KalmanFilter::initialize(
+            N,
+            M,
+            vec![0.0; N],
+            p0.clone(),
+            f.clone(),
+            q.clone(),
+            h.clone(),
+            r.clone(),
+        )
+        .unwrap();
+        let mut s = StaticKalmanFilter::<f64, M, N>::new(
+            SVector::zeros(),
+            SMatrix::from_row_slice(&p0),
+            SMatrix::from_row_slice(&f),
+            SMatrix::from_row_slice(&q),
+            SMatrix::from_row_slice(&h),
+            SMatrix::from_row_slice(&r),
+        );
+        for _ in 0..20 {
+            let z: Vec<f64> = (0..M).map(|_| rng.next()).collect();
+            v.predict();
+            s.predict();
+            v.update_with(&z, options).unwrap();
+            s.update_with(&SVector::from_row_slice(&z), options)
+                .unwrap();
+            let scale = v.P.iter().fold(1.0f64, |a, x| a.max(x.abs()));
+            for (a, b) in s.state().iter().zip(&v.x) {
+                assert!((a - b).abs() <= 1e-9 * scale, "N={N}: x {a} vs {b}");
+            }
+        }
+    }
+    for options in [UpdateOptions::default(), UpdateOptions::fast()] {
+        run::<6, 12>(11, options);
+        run::<8, 16>(12, options);
+        run::<5, 20>(13, options);
+    }
+}

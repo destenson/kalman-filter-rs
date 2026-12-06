@@ -37,7 +37,24 @@ pub(crate) fn propagate_covariance<T: KalmanScalar>(
     fp: &mut [T],
     out: &mut [T],
 ) {
-    if n >= GEMM_MIN_DIM {
+    propagate_covariance_inline(f, p, q, n, fp, out, GEMM_MIN_DIM)
+}
+
+/// [`propagate_covariance`] forced inline, for callers with compile-time dimensions
+/// (`StaticKalmanFilter`), so the loops are specialised to them. Callers with
+/// runtime dimensions use [`propagate_covariance`], which keeps one shared copy.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn propagate_covariance_inline<T: KalmanScalar>(
+    f: &[T],
+    p: &[T],
+    q: &[T],
+    n: usize,
+    fp: &mut [T],
+    out: &mut [T],
+    gemm_min: usize,
+) {
+    if n >= gemm_min {
         let (one, zero) = (T::one(), T::zero());
         out[..n * n].copy_from_slice(&q[..n * n]);
         if gemm(
@@ -240,9 +257,31 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     new_p: &mut [T],
     opts: UpdateOptions,
 ) -> Result<(), UpdateFailure> {
+    linear_update_inline(x, p, h, r, y, n, m, ws, new_x, new_p, opts, GEMM_MIN_DIM)
+}
+
+/// [`linear_update`] forced inline, for callers with compile-time dimensions
+/// (`StaticKalmanFilter`), so the loops are specialised to them. Callers with
+/// runtime dimensions use [`linear_update`], which keeps one shared copy.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn linear_update_inline<T: KalmanScalar>(
+    x: &[T],
+    p: &[T],
+    h: &[T],
+    r: &[T],
+    y: &[T],
+    n: usize,
+    m: usize,
+    ws: UpdateScratch<'_, T>,
+    new_x: &mut [T],
+    new_p: &mut [T],
+    opts: UpdateOptions,
+    gemm_min: usize,
+) -> Result<(), UpdateFailure> {
     let UpdateScratch { hp, s, a, ap, rkt } = ws;
 
-    let big = n >= GEMM_MIN_DIM;
+    let big = n >= gemm_min;
     let (one, zero) = (T::one(), T::zero());
 
     // H P (m x n)

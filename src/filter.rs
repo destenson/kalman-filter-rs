@@ -4,8 +4,8 @@
 use crate::prelude::*;
 
 use crate::kernels::{
-    innovation, linear_update, linear_update_vec, mat_vec, propagate_covariance, store,
-    UpdateScratch,
+    innovation, linear_update, linear_update_inline, linear_update_vec, mat_vec,
+    propagate_covariance, propagate_covariance_inline, store, UpdateScratch,
 };
 use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
@@ -430,6 +430,13 @@ where
     }
 }
 
+/// Smallest dimension at which `StaticKalmanFilter` hands its n x n products
+/// to matrixmultiply. Its loops are specialised to the compile-time size, so
+/// they stay faster than the blocked multiply up to a larger n than the `Vec`
+/// filters' loops do.
+#[cfg(feature = "nalgebra")]
+const STATIC_GEMM_MIN_DIM: usize = 16;
+
 /// Optimized Kalman filter implementation using static matrices from nalgebra
 ///
 /// This provides compile-time dimension checking and better performance
@@ -498,13 +505,14 @@ where
         mat_vec(f.as_slice(), self.x.as_slice(), N, new_x.as_mut_slice());
         let mut fp = SMatrix::<T, N, N>::zeros();
         let mut new_p = SMatrix::<T, N, N>::zeros();
-        propagate_covariance(
+        propagate_covariance_inline(
             f.as_slice(),
             p.as_slice(),
             q.as_slice(),
             N,
             fp.as_mut_slice(),
             new_p.as_mut_slice(),
+            STATIC_GEMM_MIN_DIM,
         );
 
         if !all_finite(new_x.as_slice()) || !all_finite(new_p.as_slice()) {
@@ -564,7 +572,7 @@ where
         let mut rkt = SMatrix::<T, M, N>::zeros();
         let mut new_x = SVector::<T, N>::zeros();
         let mut new_p = SMatrix::<T, N, N>::zeros();
-        linear_update(
+        linear_update_inline(
             self.x.as_slice(),
             p.as_slice(),
             h.as_slice(),
@@ -582,6 +590,7 @@ where
             new_x.as_mut_slice(),
             new_p.as_mut_slice(),
             options,
+            STATIC_GEMM_MIN_DIM,
         )
         .map_err(|f| f.into_error())?;
 

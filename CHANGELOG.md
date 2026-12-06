@@ -9,6 +9,7 @@
 ### Changed
 
 - `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` compute the n x n products of predict and update with the `matrixmultiply` crate (a new dependency, `no_std`-compatible) when n is 8 or more. For n = 32, a predict + update cycle takes about half the time. Results for n >= 8 change in the last digits. Smaller filters and other scalar types keep the previous loops and give identical results.
+- `StaticKalmanFilter` is about 1.8x faster again (275 to 152 ns per predict + update at n = 4): its predict and update use copies of the shared kernels specialised to its compile-time dimensions, and switch to `matrixmultiply` from n = 16.
 - `KalmanFilter` allocates once per predict and once per update (3 allocations per cycle instead of 11), and the extended filter's update allocates once instead of seven times.
 
 ## [1.1.2]
