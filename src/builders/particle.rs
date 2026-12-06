@@ -3,6 +3,7 @@
 use crate::prelude::*;
 
 use crate::particle::{ParticleFilter, ResamplingStrategy};
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 
 /// Builder for constructing Particle Filters
@@ -30,6 +31,7 @@ pub struct ParticleFilterBuilder<T: KalmanScalar> {
     dt: Option<T>,
     resampling_strategy: ResamplingStrategy,
     ess_threshold: Option<T>,
+    seed: Option<u64>,
 }
 
 impl<T: KalmanScalar> ParticleFilterBuilder<T> {
@@ -49,6 +51,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             dt: None,
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: None,
+            seed: None,
         }
     }
 
@@ -94,6 +97,17 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
         self
     }
 
+    /// Seed the filter's random number generator, a `StdRng`, so that runs
+    /// with the same seed and inputs give the same results. The seeded
+    /// generator draws the initial particles and the noise in `predict` and
+    /// `resample`. Without a seed, every draw comes from `rand::thread_rng`.
+    /// `StdRng`'s algorithm may change in a future `rand` release, which
+    /// would change a seed's results.
+    pub fn seed(mut self, seed: u64) -> Self {
+        self.seed = Some(seed);
+        self
+    }
+
     /// Build the Particle Filter
     pub fn build(self) -> KalmanResult<ParticleFilter<T>> {
         debug!(
@@ -123,7 +137,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        let mut pf = ParticleFilter::initialize(
+        let mut pf = ParticleFilter::initialize_with_rng(
             self.state_dim,
             self.num_particles,
             initial_mean,
@@ -131,6 +145,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             process_noise_std,
             measurement_noise_std,
             dt,
+            FilterRng::from_seed(self.seed),
         )?;
 
         // Set optional parameters

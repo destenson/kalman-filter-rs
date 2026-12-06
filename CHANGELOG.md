@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.1.3]
+
+A patch release that lets users seed the particle and ensemble filters, so a run can be reproduced. It adds a private field to `ParticleFilter` and `EnsembleKalmanFilter`; see **Changed behaviour**.
+
+### Added
+
+- `ParticleFilterBuilder::seed(u64)` and `EnsembleKalmanFilterBuilder::seed(u64)` seed the filter's random number generator, a `StdRng`, so runs with the same seed and inputs give the same results. The seeded generator draws the initial particles or ensemble and the noise in `ParticleFilter::predict` and `resample`, and in `EnsembleKalmanFilter::update` and `update_localized`. Without a seed, every draw comes from `rand::thread_rng` as before. `StdRng`'s algorithm may change in a future `rand` release, which would change a seed's results.
+
+### Changed behaviour
+
+- `ParticleFilter` and `EnsembleKalmanFilter` have a private field holding the random number generator, so they can no longer be built with a struct literal or destructured without `..`. Build them with `ParticleFilterBuilder` and `EnsembleKalmanFilterBuilder` (or `initialize`), and add `..` to patterns that destructure them. Their public fields are unchanged.
+
 ## [1.1.2]
 
 A patch release with no API changes: the adskalman comparison benchmark builds again, `AverageConsensus` logs an error it used to drop silently, and CI builds the benchmarks and the API docs.

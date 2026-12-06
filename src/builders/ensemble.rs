@@ -3,6 +3,7 @@
 use crate::prelude::*;
 
 use crate::ensemble::EnsembleKalmanFilter;
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 
 /// Builder for constructing Ensemble Kalman Filters
@@ -47,6 +48,7 @@ where
     inflation_factor: T,
     localization_radius: T,
     control: Option<Vec<T>>,
+    seed: Option<u64>,
 }
 
 impl<T, S> EnsembleKalmanFilterBuilder<T, S>
@@ -72,6 +74,7 @@ where
             inflation_factor: T::from(1.05).unwrap_or_else(|| T::from(1.05f64).unwrap()), // 5% default inflation
             localization_radius: T::zero(),
             control: None,
+            seed: None,
         }
     }
 
@@ -130,6 +133,18 @@ where
         self
     }
 
+    /// Seed the filter's random number generator, a `StdRng`, so that runs
+    /// with the same seed and inputs give the same results. The seeded
+    /// generator draws the initial ensemble and the observation
+    /// perturbations in `update` and `update_localized`. Without a seed,
+    /// every draw comes from `rand::thread_rng`. `StdRng`'s algorithm may
+    /// change in a future `rand` release, which would change a seed's
+    /// results.
+    pub fn seed(mut self, seed: u64) -> Self {
+        self.seed = Some(seed);
+        self
+    }
+
     /// Build the Ensemble Kalman Filter
     pub fn build(self) -> KalmanResult<EnsembleKalmanFilter<T, S>> {
         let n = self.system.state_dim();
@@ -166,7 +181,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        EnsembleKalmanFilter::initialize(
+        EnsembleKalmanFilter::initialize_with_rng(
             self.system,
             initial_mean,
             initial_spread,
@@ -177,6 +192,7 @@ where
             self.inflation_factor,
             self.localization_radius,
             self.control,
+            FilterRng::from_seed(self.seed),
         )
     }
 }

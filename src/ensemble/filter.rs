@@ -9,10 +9,10 @@ use crate::prelude::*;
 
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use num_traits::{One, Zero};
 use rand::distributions::Distribution;
-use rand::thread_rng;
 use rand_distr::Normal;
 
 /// Statistics computed from an ensemble
@@ -101,6 +101,8 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// Generator for initialization, `update` and `update_localized`
+    rng: FilterRng,
 }
 
 impl<T, S> EnsembleKalmanFilter<T, S>
@@ -150,6 +152,36 @@ where
         localization_radius: T,
         control: Option<Vec<T>>,
     ) -> KalmanResult<Self> {
+        Self::initialize_with_rng(
+            system,
+            initial_mean,
+            initial_spread,
+            ensemble_size,
+            process_noise,
+            measurement_noise,
+            dt,
+            inflation_factor,
+            localization_radius,
+            control,
+            FilterRng::default(),
+        )
+    }
+
+    /// [`Self::initialize`] drawing from `rng`, which the filter keeps.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn initialize_with_rng(
+        system: S,
+        initial_mean: Vec<T>,
+        initial_spread: Vec<T>,
+        ensemble_size: usize,
+        process_noise: Vec<T>,
+        measurement_noise: Vec<T>,
+        dt: T,
+        inflation_factor: T,
+        localization_radius: T,
+        control: Option<Vec<T>>,
+        mut filter_rng: FilterRng,
+    ) -> KalmanResult<Self> {
         let n = system.state_dim();
         let m = system.measurement_dim();
 
@@ -195,7 +227,7 @@ where
 
         // Initialize ensemble from initial distribution
         let mut ensemble = vec![T::zero(); n * ensemble_size];
-        let mut rng = thread_rng();
+        let mut rng = filter_rng.handle();
 
         for j in 0..ensemble_size {
             for i in 0..n {
@@ -224,6 +256,7 @@ where
             localization_radius,
             control,
             dt,
+            rng: filter_rng,
         })
     }
 
@@ -439,7 +472,7 @@ where
 
         // Generate observation ensemble (perturbed observations)
         let mut obs_ensemble = vec![T::zero(); m_obs * m_state];
-        let mut rng = thread_rng();
+        let mut rng = self.rng.handle();
 
         for j in 0..m_state {
             for i in 0..m_obs {
@@ -832,5 +865,38 @@ mod tests {
             Err(KalmanError::BuilderIncomplete(_))
         ));
         assert_eq!(enkf.ensemble, before);
+    }
+
+    /// Builds a seeded filter, runs forecast, update and update_localized,
+    /// and returns the ensemble.
+    fn seeded_run(seed: Option<u64>) -> Vec<f64> {
+        let mut builder = crate::builders::EnsembleKalmanFilterBuilder::new(SimpleNonlinearSystem)
+            .initial_mean(vec![1.0, 0.5])
+            .initial_spread(vec![0.1, 0.1])
+            .ensemble_size(20)
+            .process_noise(vec![0.01, 0.0, 0.0, 0.01])
+            .measurement_noise(vec![0.1])
+            .dt(0.01)
+            .localization_radius(2.0);
+        if let Some(seed) = seed {
+            builder = builder.seed(seed);
+        }
+        let mut enkf = builder.build().unwrap();
+        enkf.forecast();
+        enkf.update(&[1.25]).unwrap();
+        enkf.forecast();
+        enkf.update_localized(&[1.3], &[0.0, 1.0], &[0.0]).unwrap();
+        enkf.ensemble
+    }
+
+    #[test]
+    fn test_same_seed_gives_the_same_ensemble() {
+        assert_eq!(seeded_run(Some(7)), seeded_run(Some(7)));
+    }
+
+    #[test]
+    fn test_different_seeds_and_no_seed_give_different_ensembles() {
+        assert_ne!(seeded_run(Some(7)), seeded_run(Some(8)));
+        assert_ne!(seeded_run(None), seeded_run(None));
     }
 }
