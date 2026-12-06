@@ -218,7 +218,18 @@ impl<T: KalmanScalar> ConsensusAlgorithm<T> for AverageConsensus<T> {
             }
         }
 
-        InformationState::from_information(avg_Y, avg_y).ok()
+        // `get_consensus` returns an `Option` in 1.x, so the reason the
+        // averaged state could not be built is logged rather than returned.
+        match InformationState::from_information(avg_Y, avg_y) {
+            Ok(state) => Some(state),
+            Err(_e) => {
+                error!(
+                    "AverageConsensus: could not build the averaged information state: {}",
+                    _e
+                );
+                None
+            }
+        }
     }
 }
 
