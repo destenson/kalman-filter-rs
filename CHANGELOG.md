@@ -1,5 +1,34 @@
 # Changelog
 
+## [1.1.1]
+
+Two methods are added for settings the filters stored but never used, and some inputs that used to panic or produce NaN are now rejected with an error. See **Changed behaviour**.
+
+### Added
+
+- `ParticleFilter::update_gaussian(measurement, measurement_fn)` weights each particle by a Gaussian likelihood built from `measurement_noise_std`. The filter stored that setting but never read it, because `update` takes a caller-supplied likelihood function. `update` is unchanged.
+- `EnsembleKalmanFilter::update_localized(observation, state_positions, observation_positions)` applies covariance localization with `localization_radius`. The filter stored that setting but never read it. Each state variable and each observation has a position on a single axis, and the covariances estimated from the ensemble are tapered by the Gaspari-Cohn function of their distance, so an observation does not update state variables farther away than the radius. With a radius of 0 it gives exactly the same result as `update`, which is unchanged.
+
+### Fixed
+
+- `KalmanFilterBuilder::build` returns `DimensionMismatch` for an initial covariance, process noise or measurement noise of the wrong length. It used to panic with an index out of bounds in the symmetry check.
+- `logging::matrix_condition_estimate` returns infinity for a matrix with a zero on the diagonal. It skipped zeros, so a singular matrix such as `[1, 0; 0, 0]` was reported as perfectly conditioned.
+- The README says which filters use the Joseph-form covariance update. It still said that `StaticKalmanFilter`, the extended filter and the information filter used the simple `P = (I - KH)P` form.
+- The information filter benchmark passed inputs of the wrong shape and panicked, which stopped the benchmark run before the particle filter groups.
+
+### Changed behaviour
+
+- `ParticleFilter` rejects zero particles at construction with `BuilderIncomplete`. It used to panic at the first resample.
+- `EnsembleKalmanFilter` rejects ensembles with fewer than two members at construction with `BuilderIncomplete`. The ensemble covariance divides by `ensemble_size - 1`, which is zero for one member and underflows for none.
+- `UnscentedKalmanFilter` construction returns `BuilderIncomplete` unless `alpha` is finite and greater than 0, `beta` is finite, and `kappa` is finite with `state_dim + kappa` greater than 0. Other values made the sigma-point weights infinite or NaN, and `predict` returned `Ok` with a NaN state. `set_parameters` still accepts any value, because it returns nothing in 1.x.
+
+### Documentation and packaging
+
+- The examples and benchmarks use the builders instead of the deprecated `new` constructors.
+- The published package no longer includes `TODO.md`. The generated coverage report is no longer tracked in git.
+- The property test comparing `KalmanFilter` with `InformationFilter` now runs both filters. It used to pass without building the information filter.
+- CI checks formatting, fails on clippy warnings, tests on the declared rust-version (1.87) as well as stable, tests the std features one at a time and together, and builds for `thumbv7em-none-eabihf` and `wasm32-unknown-unknown` without `std`. Pushes to `master` and `dev-main` also test every combination of the std features and build every combination of the no_std features.
+
 ## [1.1.0]
 
 The minimum Rust version is now declared, results of the nonlinear and information filters change in the last digits, and some updates that used to store NaN or an invalid covariance now return an error instead. See **Changed behaviour**.
