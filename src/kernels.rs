@@ -8,8 +8,9 @@
 use crate::prelude::*;
 
 use crate::linalg::{
-    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, gemm, mirror_upper,
-    psd_to_working_precision, rel_tol, CholeskyError, Operand, GEMM_MIN_DIM,
+    all_finite, axmy, axpy, cholesky_backward_rows, cholesky_in_place, cholesky_solve_rows,
+    dot_from, gemm, mirror_upper, psd_to_working_precision, rel_tol, CholeskyError, Operand,
+    GEMM_MIN_DIM,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
@@ -140,7 +141,21 @@ pub(crate) fn spd_inverse<T: KalmanScalar>(a: &[T], n: usize, what: &str) -> Kal
     for i in 0..n {
         inv[i * n + i] = T::one();
     }
-    cholesky_solve_rows(&l, &mut inv, n, n);
+    // Forward solve L Y = I. Row k of Y is zero beyond column k, so each
+    // row operation reads only columns 0..=k; skipping the zero terms leaves
+    // every entry exactly as the full solve computes it.
+    for j in 0..n {
+        let (done, rest) = inv.split_at_mut(j * n);
+        let row_j = &mut rest[..=j];
+        for k in 0..j {
+            axmy(&mut row_j[..=k], l[j * n + k], &done[k * n..=k * n + k]);
+        }
+        let l_jj = l[j * n + j];
+        for v in row_j.iter_mut() {
+            *v = *v / l_jj;
+        }
+    }
+    cholesky_backward_rows(&l, &mut inv, n, n);
     mirror_upper(&mut inv, n);
 
     // A finite matrix whose pivots pass can still have an inverse too large
@@ -225,11 +240,11 @@ impl UpdateFailure {
 }
 
 /// Scratch space for [`linear_update`]: `hp` and `rkt` are `m x n`, `s` is
-/// `m x m`, `a` and `ap` are `n x n`.
+/// `m x m`, `aph` is `n x m` and `ap` is `n x n`.
 pub(crate) struct UpdateScratch<'a, T> {
     pub hp: &'a mut [T],
     pub s: &'a mut [T],
-    pub a: &'a mut [T],
+    pub aph: &'a mut [T],
     pub ap: &'a mut [T],
     pub rkt: &'a mut [T],
 }
@@ -279,7 +294,13 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
     opts: UpdateOptions,
     gemm_min: usize,
 ) -> Result<(), UpdateFailure> {
-    let UpdateScratch { hp, s, a, ap, rkt } = ws;
+    let UpdateScratch {
+        hp,
+        s,
+        aph,
+        ap,
+        rkt,
+    } = ws;
 
     let big = n >= gemm_min;
     let (one, zero) = (T::one(), T::zero());
@@ -323,10 +344,8 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
     cholesky_in_place(s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Kᵀ = S⁻¹ (H P), by triangular solves (m x n), in place of H P.
-    if !opts.joseph_form {
-        // The simple form needs H P after the solve overwrites it.
-        rkt[..m * n].copy_from_slice(&hp[..m * n]);
-    }
+    // Both covariance forms need H P after the solve overwrites it.
+    rkt[..m * n].copy_from_slice(&hp[..m * n]);
     let kt = hp;
     cholesky_solve_rows(s, kt, m, n);
 
@@ -365,29 +384,50 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
         return accept_update(new_x, new_p, n, ap, opts);
     }
 
-    // A = I - K H
-    a[..n * n].fill(T::zero());
-    for i in 0..n {
-        a[i * n + i] = T::one();
-    }
-    for l in 0..m {
-        let h_l = &h[l * n..(l + 1) * n];
-        for i in 0..n {
-            axmy(&mut a[i * n..(i + 1) * n], kt[l * n + i], h_l);
+    // Joseph form with A = I - K H, never formed: A P = P - K (H P), and
+    // (A P) Aᵀ = A P - (A P Hᵀ) Kᵀ. `rkt` holds H P.
+    ap[..n * n].copy_from_slice(&p[..n * n]);
+    if !(big
+        && gemm(
+            n,
+            m,
+            n,
+            -one,
+            Operand::transposed(kt, n),
+            Operand::rows(rkt, n),
+            one,
+            ap,
+        ))
+    {
+        for l in 0..m {
+            let hp_l = &rkt[l * n..(l + 1) * n];
+            for i in 0..n {
+                axmy(&mut ap[i * n..(i + 1) * n], kt[l * n + i], hp_l);
+            }
         }
     }
-
-    if big
+    // A P Hᵀ (n x m)
+    if !(big
         && gemm(
             n,
             n,
-            n,
+            m,
             one,
-            Operand::rows(a, n),
-            Operand::rows(p, n),
+            Operand::rows(ap, n),
+            Operand::transposed(h, n),
             zero,
-            ap,
-        )
+            aph,
+        ))
+    {
+        for i in 0..n {
+            let ap_i = &ap[i * n..(i + 1) * n];
+            for l in 0..m {
+                aph[i * m + l] = dot_from(zero, ap_i, &h[l * n..(l + 1) * n]);
+            }
+        }
+    }
+    // R Kᵀ (m x n), in place of H P.
+    if !(big
         && gemm(
             m,
             m,
@@ -397,15 +437,27 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
             Operand::rows(kt, n),
             zero,
             rkt,
-        )
+        ))
+    {
+        rkt[..m * n].fill(T::zero());
+        for i in 0..m {
+            let rkt_i = &mut rkt[i * n..(i + 1) * n];
+            for l in 0..m {
+                axpy(rkt_i, r[i * m + l], &kt[l * n..(l + 1) * n]);
+            }
+        }
+    }
+    // P+ = A P - (A P Hᵀ) Kᵀ + K (R Kᵀ), upper triangle then mirrored.
+    new_p[..n * n].copy_from_slice(&ap[..n * n]);
+    if !(big
         && gemm(
             n,
+            m,
             n,
-            n,
+            -one,
+            Operand::rows(aph, m),
+            Operand::rows(kt, n),
             one,
-            Operand::rows(ap, n),
-            Operand::transposed(a, n),
-            zero,
             new_p,
         )
         && gemm(
@@ -417,38 +469,16 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
             Operand::rows(rkt, n),
             one,
             new_p,
-        )
+        ))
     {
-        // P+ = (A P) Aᵀ + K (R Kᵀ), mirrored from its upper triangle.
-        mirror_upper(new_p, n);
-        return accept_update(new_x, new_p, n, ap, opts);
-    }
-
-    // A P
-    ap[..n * n].fill(T::zero());
-    for i in 0..n {
-        let ap_i = &mut ap[i * n..(i + 1) * n];
-        for l in 0..n {
-            axpy(ap_i, a[i * n + l], &p[l * n..(l + 1) * n]);
-        }
-    }
-    // R Kᵀ (m x n)
-    rkt[..m * n].fill(T::zero());
-    for i in 0..m {
-        let rkt_i = &mut rkt[i * n..(i + 1) * n];
-        for l in 0..m {
-            axpy(rkt_i, r[i * m + l], &kt[l * n..(l + 1) * n]);
-        }
-    }
-    // P+ = (A P) Aᵀ + K (R Kᵀ), upper triangle then mirrored.
-    for i in 0..n {
-        let ap_i = &ap[i * n..(i + 1) * n];
-        for j in i..n {
-            let mut v = dot_from(T::zero(), ap_i, &a[j * n..(j + 1) * n]);
+        for i in 0..n {
+            let row = &mut new_p[i * n + i..(i + 1) * n];
             for l in 0..m {
-                v = v + kt[l * n + i] * rkt[l * n + j];
+                axmy(row, aph[i * m + l], &kt[l * n + i..(l + 1) * n]);
             }
-            new_p[i * n + j] = v;
+            for l in 0..m {
+                axpy(row, kt[l * n + i], &rkt[l * n + i..(l + 1) * n]);
+            }
         }
     }
     mirror_upper(new_p, n);
@@ -477,45 +507,76 @@ fn accept_update<T: KalmanScalar>(
     Ok(())
 }
 
-/// Run [`linear_update`] for filters that keep their state in `Vec`s, with
-/// one heap allocation for all scratch and the candidate estimate. On
-/// success the result is copied into `x` and `p`; on failure they are
-/// untouched.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn linear_update_vec<T: KalmanScalar>(
-    x: &mut Vec<T>,
-    p: &mut Vec<T>,
-    h: &[T],
-    r: &[T],
-    y: &[T],
+/// [`linear_update`] for filters that keep their state in `Vec`s, with one
+/// heap allocation for the innovation, all scratch and the candidate
+/// estimate. The caller writes the innovation into
+/// [`innovation_mut`](Self::innovation_mut), then calls [`apply`](Self::apply).
+pub(crate) struct VecUpdate<T> {
+    buf: Vec<T>,
     n: usize,
     m: usize,
-    opts: UpdateOptions,
-) -> Result<(), UpdateFailure> {
-    let (mn, mm, nn) = (m * n, m * m, n * n);
-    let mut buf = vec![T::zero(); 2 * mn + mm + 3 * nn + n];
-    let (hp, rest) = buf.split_at_mut(mn);
-    let (s, rest) = rest.split_at_mut(mm);
-    let (a, rest) = rest.split_at_mut(nn);
-    let (ap, rest) = rest.split_at_mut(nn);
-    let (rkt, rest) = rest.split_at_mut(mn);
-    let (new_p, new_x) = rest.split_at_mut(nn);
-    linear_update(
-        x,
-        p,
-        h,
-        r,
-        y,
-        n,
-        m,
-        UpdateScratch { hp, s, a, ap, rkt },
-        new_x,
-        new_p,
-        opts,
-    )?;
-    store(x, new_x);
-    store(p, new_p);
-    Ok(())
+}
+
+impl<T: KalmanScalar> VecUpdate<T> {
+    /// Space for an update with state dimension `n` and measurement
+    /// dimension `m`.
+    pub(crate) fn new(n: usize, m: usize) -> Self {
+        let (mn, mm, nn) = (m * n, m * m, n * n);
+        Self {
+            buf: vec![T::zero(); 3 * mn + mm + 2 * nn + n + m],
+            n,
+            m,
+        }
+    }
+
+    /// The innovation `y` (`m`), to be filled in before [`apply`](Self::apply).
+    pub(crate) fn innovation_mut(&mut self) -> &mut [T] {
+        let len = self.buf.len();
+        &mut self.buf[len - self.m..]
+    }
+
+    /// Run [`linear_update`] with the innovation written so far. On success
+    /// the result is copied into `x` and `p`; on failure they are untouched.
+    pub(crate) fn apply(
+        mut self,
+        x: &mut Vec<T>,
+        p: &mut Vec<T>,
+        h: &[T],
+        r: &[T],
+        opts: UpdateOptions,
+    ) -> Result<(), UpdateFailure> {
+        let (n, m) = (self.n, self.m);
+        let (mn, mm, nn) = (m * n, m * m, n * n);
+        let (hp, rest) = self.buf.split_at_mut(mn);
+        let (s, rest) = rest.split_at_mut(mm);
+        let (aph, rest) = rest.split_at_mut(mn);
+        let (ap, rest) = rest.split_at_mut(nn);
+        let (rkt, rest) = rest.split_at_mut(mn);
+        let (new_p, rest) = rest.split_at_mut(nn);
+        let (new_x, y) = rest.split_at_mut(n);
+        linear_update(
+            x,
+            p,
+            h,
+            r,
+            y,
+            n,
+            m,
+            UpdateScratch {
+                hp,
+                s,
+                aph,
+                ap,
+                rkt,
+            },
+            new_x,
+            new_p,
+            opts,
+        )?;
+        store(x, new_x);
+        store(p, new_p);
+        Ok(())
+    }
 }
 
 /// Overwrite `dst` with `src`, reusing its allocation when the lengths match.
@@ -810,4 +871,45 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
         return Err(UpdateFailure::NotPsd);
     }
     Ok((new_x, new_p, y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spd(n: usize, seed: f64) -> Vec<f64> {
+        let a: Vec<f64> = (0..n * n)
+            .map(|i| ((i as f64 + seed) * 0.37).sin())
+            .collect();
+        let mut p = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..n {
+                let dot: f64 = (0..n).map(|k| a[i * n + k] * a[j * n + k]).sum();
+                p[i * n + j] = dot / n as f64 + if i == j { 1e-3 } else { 0.0 };
+            }
+        }
+        p
+    }
+
+    #[test]
+    fn spd_inverse_matches_the_full_cholesky_solve_bit_for_bit() {
+        for n in [1, 2, 3, 4, 7, 12, 33] {
+            for seed in [0.5, 2.0, 9.0] {
+                let a = spd(n, seed);
+                let mut l = vec![0.0; n * n];
+                assert!(factor_spd(&a, n, &mut l).is_ok());
+                let mut want = vec![0.0; n * n];
+                for i in 0..n {
+                    want[i * n + i] = 1.0;
+                }
+                cholesky_solve_rows(&l, &mut want, n, n);
+                mirror_upper(&mut want, n);
+
+                let got = spd_inverse(&a, n, "a").unwrap();
+                for (g, w) in got.iter().zip(&want) {
+                    assert_eq!(g.to_bits(), w.to_bits(), "n = {n}, seed = {seed}");
+                }
+            }
+        }
+    }
 }

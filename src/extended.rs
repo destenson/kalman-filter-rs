@@ -59,7 +59,7 @@
 
 use crate::prelude::*;
 
-use crate::kernels::{linear_update_vec, propagate_covariance};
+use crate::kernels::{propagate_covariance, VecUpdate};
 use crate::linalg::all_finite;
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
@@ -351,12 +351,13 @@ where
         let h_x = self.system.measurement(&self.x);
 
         // Innovation: y = z - h(x)
-        let mut y = vec![T::zero(); m];
+        let mut update = VecUpdate::new(n, m);
+        let y = update.innovation_mut();
         for i in 0..m {
             y[i] = measurement[i] - h_x[i];
         }
 
-        debug!("EKF innovation: {}", format_innovation(&y));
+        debug!("EKF innovation: {}", format_innovation(y));
 
         // Get measurement Jacobian at predicted state
         let H = match self.jacobian_strategy {
@@ -369,7 +370,8 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the linear filter.
-        linear_update_vec(&mut self.x, &mut self.P, &H, &self.R, &y, n, m, options)
+        update
+            .apply(&mut self.x, &mut self.P, &H, &self.R, options)
             .map_err(|f| f.into_error())?;
 
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));

@@ -4,8 +4,8 @@
 use crate::prelude::*;
 
 use crate::kernels::{
-    innovation, linear_update, linear_update_inline, linear_update_vec, mat_vec,
-    propagate_covariance, propagate_covariance_inline, store, UpdateScratch,
+    innovation, linear_update, linear_update_inline, mat_vec, propagate_covariance,
+    propagate_covariance_inline, store, UpdateScratch, VecUpdate,
 };
 use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
@@ -305,11 +305,12 @@ where
             ));
         }
 
-        // Innovation: y = z - H * x
-        let mut y = vec![T::zero(); m];
-        innovation(measurement, &self.H, &self.x, n, &mut y);
+        // Innovation: y = z - H * x, in the update's one allocation.
+        let mut update = VecUpdate::new(n, m);
+        let y = update.innovation_mut();
+        innovation(measurement, &self.H, &self.x, n, y);
 
-        debug!("Innovation: {}", format_innovation(&y));
+        debug!("Innovation: {}", format_innovation(y));
 
         // Calculate innovation norm for metrics
         #[cfg(feature = "prometheus-metrics")]
@@ -323,20 +324,12 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the other filters.
-        linear_update_vec(
-            &mut self.x,
-            &mut self.P,
-            &self.H,
-            &self.R,
-            &y,
-            n,
-            m,
-            options,
-        )
-        .map_err(|f| {
-            f.record("kf");
-            f.into_error()
-        })?;
+        update
+            .apply(&mut self.x, &mut self.P, &self.H, &self.R, options)
+            .map_err(|f| {
+                f.record("kf");
+                f.into_error()
+            })?;
 
         debug!("Update complete: state_norm={:.6}", state_norm(&self.x));
 
@@ -593,7 +586,7 @@ where
         // Scratch on the stack; each buffer is used only as a flat slice.
         let mut hp = SMatrix::<T, M, N>::zeros();
         let mut s = SMatrix::<T, M, M>::zeros();
-        let mut a = SMatrix::<T, N, N>::zeros();
+        let mut aph = SMatrix::<T, N, M>::zeros();
         let mut ap = SMatrix::<T, N, N>::zeros();
         let mut rkt = SMatrix::<T, M, N>::zeros();
         let mut new_x = SVector::<T, N>::zeros();
@@ -609,7 +602,7 @@ where
             UpdateScratch {
                 hp: hp.as_mut_slice(),
                 s: s.as_mut_slice(),
-                a: a.as_mut_slice(),
+                aph: aph.as_mut_slice(),
                 ap: ap.as_mut_slice(),
                 rkt: rkt.as_mut_slice(),
             },

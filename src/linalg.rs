@@ -215,7 +215,13 @@ pub(crate) fn cholesky_in_place<T: Float>(
 /// Solve `L Lᵀ X = B` in place, where `l` holds the factor from
 /// [`cholesky_in_place`] (`m x m`) and `x` holds `B` (`m x n`, row-major).
 pub(crate) fn cholesky_solve_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
-    // Forward: L Y = B. Rows before j are already solved.
+    cholesky_forward_rows(l, x, m, n);
+    cholesky_backward_rows(l, x, m, n);
+}
+
+/// Solve `L Y = B` in place (the first half of [`cholesky_solve_rows`]).
+pub(crate) fn cholesky_forward_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
+    // Rows before j are already solved.
     for j in 0..m {
         let (done, rest) = x.split_at_mut(j * n);
         let row_j = &mut rest[..n];
@@ -227,7 +233,11 @@ pub(crate) fn cholesky_solve_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: u
             *v = *v / l_jj;
         }
     }
-    // Backward: Lᵀ X = Y. Rows after j are already solved.
+}
+
+/// Solve `Lᵀ X = Y` in place (the second half of [`cholesky_solve_rows`]).
+pub(crate) fn cholesky_backward_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
+    // Rows after j are already solved.
     for j in (0..m).rev() {
         let (head, done) = x.split_at_mut((j + 1) * n);
         let row_j = &mut head[j * n..];
