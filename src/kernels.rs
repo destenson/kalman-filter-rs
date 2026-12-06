@@ -8,8 +8,8 @@
 use crate::prelude::*;
 
 use crate::linalg::{
-    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, mirror_upper,
-    psd_to_working_precision, rel_tol, CholeskyError,
+    all_finite, axmy, axpy, cholesky_in_place, cholesky_solve_rows, dot_from, gemm, mirror_upper,
+    psd_to_working_precision, rel_tol, CholeskyError, Operand, GEMM_MIN_DIM,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
@@ -37,6 +37,32 @@ pub(crate) fn propagate_covariance<T: KalmanScalar>(
     fp: &mut [T],
     out: &mut [T],
 ) {
+    if n >= GEMM_MIN_DIM {
+        let (one, zero) = (T::one(), T::zero());
+        out[..n * n].copy_from_slice(&q[..n * n]);
+        if gemm(
+            n,
+            n,
+            n,
+            one,
+            Operand::rows(f, n),
+            Operand::rows(p, n),
+            zero,
+            fp,
+        ) && gemm(
+            n,
+            n,
+            n,
+            one,
+            Operand::rows(fp, n),
+            Operand::transposed(f, n),
+            one,
+            out,
+        ) {
+            mirror_upper(out, n);
+            return;
+        }
+    }
     // F P, walking rows of P contiguously.
     fp[..n * n].fill(T::zero());
     for i in 0..n {
@@ -216,12 +242,28 @@ pub(crate) fn linear_update<T: KalmanScalar>(
 ) -> Result<(), UpdateFailure> {
     let UpdateScratch { hp, s, a, ap, rkt } = ws;
 
+    let big = n >= GEMM_MIN_DIM;
+    let (one, zero) = (T::one(), T::zero());
+
     // H P (m x n)
-    hp[..m * n].fill(T::zero());
-    for i in 0..m {
-        let hp_i = &mut hp[i * n..(i + 1) * n];
-        for k in 0..n {
-            axpy(hp_i, h[i * n + k], &p[k * n..(k + 1) * n]);
+    if !(big
+        && gemm(
+            m,
+            n,
+            n,
+            one,
+            Operand::rows(h, n),
+            Operand::rows(p, n),
+            zero,
+            hp,
+        ))
+    {
+        hp[..m * n].fill(T::zero());
+        for i in 0..m {
+            let hp_i = &mut hp[i * n..(i + 1) * n];
+            for k in 0..n {
+                axpy(hp_i, h[i * n + k], &p[k * n..(k + 1) * n]);
+            }
         }
     }
 
@@ -257,9 +299,20 @@ pub(crate) fn linear_update<T: KalmanScalar>(
 
     if !opts.joseph_form {
         // P+ = P - K (H P), upper triangle then mirrored, so P+ is exactly
-        // symmetric. `rkt` holds H P.
+        // symmetric. `rkt` holds H P; K = (Kᵀ)ᵀ.
         new_p[..n * n].copy_from_slice(&p[..n * n]);
-        for l in 0..m {
+        let done = big
+            && gemm(
+                n,
+                m,
+                n,
+                -one,
+                Operand::transposed(kt, n),
+                Operand::rows(rkt, n),
+                one,
+                new_p,
+            );
+        for l in 0..if done { 0 } else { m } {
             let hp_l = &rkt[l * n..(l + 1) * n];
             for i in 0..n {
                 axmy(
@@ -283,6 +336,53 @@ pub(crate) fn linear_update<T: KalmanScalar>(
         for i in 0..n {
             axmy(&mut a[i * n..(i + 1) * n], kt[l * n + i], h_l);
         }
+    }
+
+    if big
+        && gemm(
+            n,
+            n,
+            n,
+            one,
+            Operand::rows(a, n),
+            Operand::rows(p, n),
+            zero,
+            ap,
+        )
+        && gemm(
+            m,
+            m,
+            n,
+            one,
+            Operand::rows(r, m),
+            Operand::rows(kt, n),
+            zero,
+            rkt,
+        )
+        && gemm(
+            n,
+            n,
+            n,
+            one,
+            Operand::rows(ap, n),
+            Operand::transposed(a, n),
+            zero,
+            new_p,
+        )
+        && gemm(
+            n,
+            m,
+            n,
+            one,
+            Operand::transposed(kt, n),
+            Operand::rows(rkt, n),
+            one,
+            new_p,
+        )
+    {
+        // P+ = (A P) Aᵀ + K (R Kᵀ), mirrored from its upper triangle.
+        mirror_upper(new_p, n);
+        return accept_update(new_x, new_p, n, ap, opts);
     }
 
     // A P

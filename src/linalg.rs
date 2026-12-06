@@ -29,6 +29,124 @@ pub(crate) fn mirror_upper<T: Copy>(a: &mut [T], n: usize) {
     }
 }
 
+/// Smallest state dimension at which [`gemm`] is used for the `n x n`
+/// products. Below it, matrixmultiply's packing costs more than it saves.
+pub(crate) const GEMM_MIN_DIM: usize = 8;
+
+/// A read-only matrix operand of [`gemm`]: `data[i * rs + j * cs]` is entry
+/// `(i, j)`, so a row-major matrix has `rs = cols, cs = 1` and its transpose
+/// `rs = 1, cs = cols`.
+#[derive(Clone, Copy)]
+pub(crate) struct Operand<'a, T> {
+    pub data: &'a [T],
+    pub rs: usize,
+    pub cs: usize,
+}
+
+impl<'a, T> Operand<'a, T> {
+    /// A row-major `_ x cols` matrix.
+    pub fn rows(data: &'a [T], cols: usize) -> Self {
+        Self {
+            data,
+            rs: cols,
+            cs: 1,
+        }
+    }
+
+    /// The transpose of a row-major `_ x cols` matrix.
+    pub fn transposed(data: &'a [T], cols: usize) -> Self {
+        Self {
+            data,
+            rs: 1,
+            cs: cols,
+        }
+    }
+
+    /// `true` when every entry of a `rows x cols` view lies inside `data`.
+    fn covers(&self, rows: usize, cols: usize) -> bool {
+        rows == 0
+            || cols == 0
+            || (rows - 1)
+                .checked_mul(self.rs)
+                .and_then(|r| {
+                    (cols - 1)
+                        .checked_mul(self.cs)
+                        .and_then(|c| r.checked_add(c))
+                })
+                .is_some_and(|last| last < self.data.len())
+    }
+}
+
+/// `C = alpha A B + beta C` with matrixmultiply, for `f32` and `f64`. `A` is
+/// `m x k`, `B` is `k x n`, `C` is `m x n` row-major. When `beta` is zero, C
+/// is not read. Returns `false` and leaves `C` untouched for any other scalar
+/// type or an operand that does not cover its shape; the caller then uses its
+/// own loop.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn gemm<T: KalmanScalar>(
+    m: usize,
+    k: usize,
+    n: usize,
+    alpha: T,
+    a: Operand<'_, T>,
+    b: Operand<'_, T>,
+    beta: T,
+    c: &mut [T],
+) -> bool {
+    use core::any::TypeId;
+    if !a.covers(m, k) || !b.covers(k, n) || m.checked_mul(n).map_or(true, |len| len > c.len()) {
+        return false;
+    }
+    let (rsa, csa) = (a.rs as isize, a.cs as isize);
+    let (rsb, csb) = (b.rs as isize, b.cs as isize);
+    let (alpha, beta) = (KalmanScalar::to_f64(&alpha), KalmanScalar::to_f64(&beta));
+    // SAFETY: T is exactly f64 (or f32) by TypeId, so the pointer casts are
+    // identity casts. `covers` checked that every entry matrixmultiply reads
+    // from A and B lies inside its slice, and C holds at least m x n entries
+    // with row stride n and column stride 1.
+    unsafe {
+        if TypeId::of::<T>() == TypeId::of::<f64>() {
+            matrixmultiply::dgemm(
+                m,
+                k,
+                n,
+                alpha,
+                a.data.as_ptr().cast::<f64>(),
+                rsa,
+                csa,
+                b.data.as_ptr().cast::<f64>(),
+                rsb,
+                csb,
+                beta,
+                c.as_mut_ptr().cast::<f64>(),
+                n as isize,
+                1,
+            );
+            return true;
+        }
+        if TypeId::of::<T>() == TypeId::of::<f32>() {
+            matrixmultiply::sgemm(
+                m,
+                k,
+                n,
+                alpha as f32,
+                a.data.as_ptr().cast::<f32>(),
+                rsa,
+                csa,
+                b.data.as_ptr().cast::<f32>(),
+                rsb,
+                csb,
+                beta as f32,
+                c.as_mut_ptr().cast::<f32>(),
+                n as isize,
+                1,
+            );
+            return true;
+        }
+    }
+    false
+}
+
 /// Why a Cholesky factorisation stopped.
 pub(crate) enum CholeskyError {
     /// A diagonal entry is NaN or infinite.
@@ -173,4 +291,103 @@ pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize, work:
         work[i * n + i] = work[i * n + i] + shift;
     }
     cholesky_in_place(work, n, T::zero()).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn naive(m: usize, k: usize, n: usize, a: Operand<'_, f64>, b: Operand<'_, f64>) -> Vec<f64> {
+        let mut c = vec![0.0; m * n];
+        for i in 0..m {
+            for j in 0..n {
+                for l in 0..k {
+                    c[i * n + j] += a.data[i * a.rs + l * a.cs] * b.data[l * b.rs + j * b.cs];
+                }
+            }
+        }
+        c
+    }
+
+    fn matrix(len: usize, seed: f64) -> Vec<f64> {
+        (0..len).map(|i| ((i as f64 + seed) * 0.37).sin()).collect()
+    }
+
+    #[test]
+    fn gemm_matches_naive_for_plain_and_transposed_operands() {
+        let (m, k, n) = (5, 9, 7);
+        let a = matrix(m * k, 1.0);
+        let at = matrix(k * m, 2.0); // read as the transpose of a k x m matrix
+        let b = matrix(k * n, 3.0);
+        let bt = matrix(n * k, 4.0); // read as the transpose of an n x k matrix
+        for (a, b) in [
+            (Operand::rows(&a, k), Operand::rows(&b, n)),
+            (Operand::transposed(&at, m), Operand::rows(&b, n)),
+            (Operand::rows(&a, k), Operand::transposed(&bt, k)),
+        ] {
+            let want = naive(m, k, n, a, b);
+            let mut c = vec![f64::NAN; m * n];
+            assert!(
+                gemm(m, k, n, 1.0, a, b, 0.0, &mut c),
+                "beta = 0 must not read C"
+            );
+            for (x, y) in c.iter().zip(&want) {
+                assert!((x - y).abs() <= 1e-12, "{x} vs {y}");
+            }
+            // C = 2 C - A B
+            assert!(gemm(m, k, n, -1.0, a, b, 2.0, &mut c));
+            for (x, y) in c.iter().zip(&want) {
+                assert!((x - y).abs() <= 1e-12, "{x} vs {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn gemm_works_for_f32() {
+        let a: Vec<f32> = (0..6).map(|v| v as f32).collect();
+        let b: Vec<f32> = (0..6).map(|v| v as f32 * 0.5).collect();
+        let mut c = vec![0.0f32; 4];
+        assert!(gemm(
+            2,
+            3,
+            2,
+            1.0,
+            Operand::rows(&a, 3),
+            Operand::rows(&b, 2),
+            0.0,
+            &mut c
+        ));
+        // [[0,1,2],[3,4,5]] x [[0,0.5],[1,1.5],[2,2.5]]
+        assert_eq!(c, vec![5.0, 6.5, 14.0, 20.0]);
+    }
+
+    #[test]
+    fn gemm_refuses_operands_that_do_not_cover_the_shape() {
+        let a = vec![1.0; 5];
+        let b = vec![1.0; 6];
+        let mut c = vec![7.0; 4];
+        assert!(!gemm(
+            2,
+            3,
+            2,
+            1.0,
+            Operand::rows(&a, 3),
+            Operand::rows(&b, 2),
+            0.0,
+            &mut c
+        ));
+        assert_eq!(c, vec![7.0; 4], "C is untouched when gemm refuses");
+        let a = vec![1.0; 6];
+        let mut short = vec![0.0; 3];
+        assert!(!gemm(
+            2,
+            3,
+            2,
+            1.0,
+            Operand::rows(&a, 3),
+            Operand::rows(&b, 2),
+            0.0,
+            &mut short
+        ));
+    }
 }

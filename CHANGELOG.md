@@ -6,6 +6,11 @@
 
 - `UpdateOptions` and `update_with` on `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter`, to choose the numerical safeguards of an update. The default, which `update` uses, is unchanged: the Joseph-form covariance update and a check that the new covariance is PSD to working precision. `UpdateOptions::fast()` uses `P = P - K(HP)` (kept exactly symmetric) and skips the PSD check. It is faster, but on ill-conditioned models the covariance can become indefinite without an error. Non-finite results are still rejected. The default is planned to become `fast()` in a future major release.
 
+### Changed
+
+- `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` compute the n x n products of predict and update with the `matrixmultiply` crate (a new dependency, `no_std`-compatible) when n is 8 or more. For n = 32, a predict + update cycle takes about half the time. Results for n >= 8 change in the last digits. Smaller filters and other scalar types keep the previous loops and give identical results.
+- `KalmanFilter` allocates once per predict and once per update (3 allocations per cycle instead of 11), and the extended filter's update allocates once instead of seven times.
+
 ## [1.1.2]
 
 A patch release with no API changes: the adskalman comparison benchmark builds again, `AverageConsensus` logs an error it used to drop silently, and CI builds the benchmarks and the API docs.

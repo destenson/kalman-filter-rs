@@ -637,6 +637,7 @@ dependencies = [
  "criterion",
  "env_logger",
  "log",
+ "matrixmultiply",
  "nalgebra",
  "num-traits",
  "opencv",
