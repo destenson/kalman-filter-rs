@@ -8,6 +8,7 @@ use crate::prelude::*;
 
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
+use crate::rng::{FilterRng, CHUNK};
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 use num_traits::{One, Zero};
 use rand::distributions::Distribution;
@@ -63,6 +64,9 @@ where
     pub ess_threshold: T,
     /// Time step
     pub dt: T,
+    /// Where the filter draws its random numbers: unseeded by default, or
+    /// seeded with [`ParticleFilterBuilder::seed`](crate::ParticleFilterBuilder::seed).
+    pub rng: FilterRng,
     /// When the `_par` methods use rayon's thread pool (see
     /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
     /// `parallel` feature.
@@ -116,6 +120,31 @@ where
         measurement_noise_std: Vec<T>,
         dt: T,
     ) -> KalmanResult<Self> {
+        Self::initialize_with_rng(
+            state_dim,
+            num_particles,
+            initial_mean,
+            initial_std,
+            process_noise_std,
+            measurement_noise_std,
+            dt,
+            FilterRng::default(),
+        )
+    }
+
+    /// [`Self::initialize`], drawing the initial particles from `rng` and
+    /// keeping it for later steps.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn initialize_with_rng(
+        state_dim: usize,
+        num_particles: usize,
+        initial_mean: Vec<T>,
+        initial_std: Vec<T>,
+        process_noise_std: Vec<T>,
+        measurement_noise_std: Vec<T>,
+        dt: T,
+        mut filter_rng: FilterRng,
+    ) -> KalmanResult<Self> {
         log_filter_dimensions(state_dim, measurement_noise_std.len(), None);
         debug!(
             "Particle Filter: Initializing with {} particles",
@@ -151,7 +180,7 @@ where
 
         // Initialize particles from initial distribution
         let mut particles = Vec::with_capacity(num_particles);
-        let mut rng = thread_rng();
+        let mut rng = filter_rng.step();
         let initial_weight = T::one() / T::from(num_particles).unwrap();
         let initial_log_weight = initial_weight.ln();
 
@@ -185,6 +214,7 @@ where
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: T::from(num_particles / 2).unwrap(),
             dt,
+            rng: filter_rng,
             #[cfg(feature = "parallel")]
             parallel_tuning: crate::ParallelTuning::default(),
         })
@@ -200,20 +230,40 @@ where
     where
         F: Fn(&[T], T) -> Vec<T>,
     {
+        let chunks = self.rng.chunks();
         self.predict_with(|pf| {
             let noise = pf.process_noise();
-            let mut rng = thread_rng();
-            pf.particles
-                .iter()
-                .map(|p| pf.propagate(&p.state, &motion_model, &noise, &mut rng))
-                .collect()
+            match chunks {
+                None => {
+                    let mut rng = thread_rng();
+                    pf.particles
+                        .iter()
+                        .map(|p| pf.propagate(&p.state, &motion_model, &noise, &mut rng))
+                        .collect()
+                }
+                Some(chunks) => pf
+                    .particles
+                    .chunks(CHUNK)
+                    .enumerate()
+                    .flat_map(|(c, chunk)| {
+                        let mut rng = chunks.rng(c);
+                        chunk
+                            .iter()
+                            .map(|p| pf.propagate(&p.state, &motion_model, &noise, &mut rng))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect(),
+            }
         })
     }
 
     /// Parallel version of [`Self::predict`]: the particles are propagated
-    /// on rayon's thread pool, each thread drawing process noise from its own
-    /// `thread_rng`. `motion_model` must be `Sync`. The result has the same
-    /// distribution as [`Self::predict`], but not the same random draws.
+    /// on rayon's thread pool. `motion_model` must be `Sync`. A seeded filter
+    /// (see [`ParticleFilterBuilder::seed`](crate::ParticleFilterBuilder::seed))
+    /// makes the same draws as [`Self::predict`], so the result is the same.
+    /// An unseeded one draws process noise from each thread's own
+    /// `thread_rng`: the result has the same distribution as
+    /// [`Self::predict`]'s, but not the same random draws.
     ///
     /// The thread pool is only used when this step takes longer than the
     /// filter's [`ParallelTuning`](crate::ParallelTuning) budget; otherwise
@@ -240,14 +290,31 @@ where
         T: Send + Sync,
     {
         use rayon::prelude::*;
+        let chunks = self.rng.chunks();
         self.predict_with(|pf| {
             let noise = pf.process_noise();
-            pf.particles
-                .par_iter()
-                .map_init(thread_rng, |rng, p| {
-                    pf.propagate(&p.state, &motion_model, &noise, rng)
-                })
-                .collect()
+            match chunks {
+                None => pf
+                    .particles
+                    .par_iter()
+                    .map_init(thread_rng, |rng, p| {
+                        pf.propagate(&p.state, &motion_model, &noise, rng)
+                    })
+                    .collect(),
+                Some(chunks) => pf
+                    .particles
+                    .par_chunks(CHUNK)
+                    .enumerate()
+                    .map(|(c, chunk)| {
+                        let mut rng = chunks.rng(c);
+                        chunk
+                            .iter()
+                            .map(|p| pf.propagate(&p.state, &motion_model, &noise, &mut rng))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect::<Vec<_>>()
+                    .concat(),
+            }
         })
     }
 
@@ -693,7 +760,7 @@ where
 
     /// Multinomial resampling
     fn multinomial_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.step();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -733,7 +800,7 @@ where
 
     /// Systematic resampling (lower variance)
     fn systematic_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.step();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -770,7 +837,7 @@ where
 
     /// Stratified resampling
     fn stratified_resample(&mut self) -> KalmanResult<()> {
-        let mut rng = thread_rng();
+        let mut rng = self.rng.step();
         let mut new_particles = Vec::with_capacity(self.num_particles);
 
         // Build cumulative distribution
@@ -838,7 +905,7 @@ where
             }
 
             // Sample from residuals
-            let mut rng = thread_rng();
+            let mut rng = self.rng.step();
             for _ in 0..remaining {
                 let u: f64 = rng.gen();
                 let mut cumsum = 0.0;

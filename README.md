@@ -146,6 +146,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
+| `chacha` | `seed_chacha(u64)` on the particle and ensemble filter builders: a seed that gives the same results across `rand` releases (see `seed(u64)`) |
 | `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
 | `parallel` | `_par` versions of the particle, ensemble, unscented and cubature filter steps that run on `rayon`'s thread pool (see [Parallel processing](#parallel-processing)) |
@@ -200,6 +201,7 @@ These need `std`, and turn it on when enabled:
 | Feature | Why it needs `std` |
 |---------|--------------------|
 | `parallel` | `rayon` needs operating-system threads |
+| `chacha` | It only applies to the particle and ensemble filters, which need `std` |
 | `opencv` | Binds the system OpenCV C++ libraries |
 | `prometheus-metrics` | `prometheus-client` needs `std`, and the metrics use `std` timers and statics |
 | `tracing-subscriber` | `tracing-subscriber` needs `std` |

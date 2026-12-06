@@ -3,6 +3,7 @@
 use crate::prelude::*;
 
 use crate::particle::{ParticleFilter, ResamplingStrategy};
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar};
 
 /// Builder for constructing Particle Filters
@@ -30,6 +31,7 @@ pub struct ParticleFilterBuilder<T: KalmanScalar> {
     dt: Option<T>,
     resampling_strategy: ResamplingStrategy,
     ess_threshold: Option<T>,
+    rng: FilterRng,
     #[cfg(feature = "parallel")]
     parallel_budget: Option<std::time::Duration>,
 }
@@ -51,6 +53,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             dt: None,
             resampling_strategy: ResamplingStrategy::Systematic,
             ess_threshold: None,
+            rng: FilterRng::default(),
             #[cfg(feature = "parallel")]
             parallel_budget: None,
         }
@@ -98,6 +101,28 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
         self
     }
 
+    /// Seed the filter's random number generator, a `StdRng`, so that runs
+    /// with the same seed and inputs give the same results, in the serial
+    /// and `_par` methods alike and whatever the number of threads (see
+    /// [`FilterRng`](crate::FilterRng)). Without a seed, every draw comes
+    /// from `rand::thread_rng`. `StdRng`'s algorithm may change in a future
+    /// `rand` release, which would change a seed's results;
+    /// `seed_chacha`, with the `chacha` feature, does not.
+    pub fn seed(mut self, seed: u64) -> Self {
+        self.rng = FilterRng::seeded(seed);
+        self
+    }
+
+    /// Seed the filter's random number generator with a `ChaCha8Rng`
+    /// instead of a `StdRng` (see [`Self::seed`]). A seed gives the same
+    /// results across `rand` releases. Only present with the `chacha`
+    /// feature.
+    #[cfg(feature = "chacha")]
+    pub fn seed_chacha(mut self, seed: u64) -> Self {
+        self.rng = FilterRng::seeded_chacha(seed);
+        self
+    }
+
     /// Set the time budget of the `_par` methods (see
     /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
     /// `parallel` feature.
@@ -136,7 +161,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        let mut pf = ParticleFilter::initialize(
+        let mut pf = ParticleFilter::initialize_with_rng(
             self.state_dim,
             self.num_particles,
             initial_mean,
@@ -144,6 +169,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             process_noise_std,
             measurement_noise_std,
             dt,
+            self.rng,
         )?;
 
         // Set optional parameters

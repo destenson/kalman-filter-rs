@@ -3,6 +3,7 @@
 use crate::prelude::*;
 
 use crate::ensemble::EnsembleKalmanFilter;
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 
 /// Builder for constructing Ensemble Kalman Filters
@@ -47,6 +48,7 @@ where
     inflation_factor: T,
     localization_radius: T,
     control: Option<Vec<T>>,
+    rng: FilterRng,
     #[cfg(feature = "parallel")]
     parallel_budget: Option<std::time::Duration>,
 }
@@ -74,6 +76,7 @@ where
             inflation_factor: T::from(1.05).unwrap_or_else(|| T::from(1.05f64).unwrap()), // 5% default inflation
             localization_radius: T::zero(),
             control: None,
+            rng: FilterRng::default(),
             #[cfg(feature = "parallel")]
             parallel_budget: None,
         }
@@ -134,6 +137,28 @@ where
         self
     }
 
+    /// Seed the filter's random number generator, a `StdRng`, so that runs
+    /// with the same seed and inputs give the same results, in the serial
+    /// and `_par` methods alike and whatever the number of threads (see
+    /// [`FilterRng`](crate::FilterRng)). Without a seed, every draw comes
+    /// from `rand::thread_rng`. `StdRng`'s algorithm may change in a future
+    /// `rand` release, which would change a seed's results;
+    /// `seed_chacha`, with the `chacha` feature, does not.
+    pub fn seed(mut self, seed: u64) -> Self {
+        self.rng = FilterRng::seeded(seed);
+        self
+    }
+
+    /// Seed the filter's random number generator with a `ChaCha8Rng`
+    /// instead of a `StdRng` (see [`Self::seed`]). A seed gives the same
+    /// results across `rand` releases. Only present with the `chacha`
+    /// feature.
+    #[cfg(feature = "chacha")]
+    pub fn seed_chacha(mut self, seed: u64) -> Self {
+        self.rng = FilterRng::seeded_chacha(seed);
+        self
+    }
+
     /// Set the time budget of the `_par` methods (see
     /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
     /// `parallel` feature.
@@ -179,7 +204,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the initialize method
-        let mut filter = EnsembleKalmanFilter::initialize(
+        let mut filter = EnsembleKalmanFilter::initialize_with_rng(
             self.system,
             initial_mean,
             initial_spread,
@@ -190,6 +215,7 @@ where
             self.inflation_factor,
             self.localization_radius,
             self.control,
+            self.rng,
         )?;
         #[cfg(feature = "parallel")]
         if let Some(budget) = self.parallel_budget {

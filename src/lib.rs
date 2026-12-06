@@ -90,6 +90,8 @@ pub mod opencv;
 
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub mod particle;
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+pub mod rng;
 pub mod scented;
 pub mod types;
 pub mod unscented;
@@ -113,6 +115,8 @@ pub use filter::KalmanFilter;
 pub use information::filter::InformationFilter;
 #[cfg(not(all(feature = "libm", not(feature = "std"))))]
 pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
+#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+pub use rng::FilterRng;
 pub use scented::CubatureKalmanFilter;
 pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions};
 pub use unscented::{UKFParameters, UnscentedKalmanFilter};

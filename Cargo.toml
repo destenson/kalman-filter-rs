@@ -24,12 +24,13 @@ alloc = ["rand_distr/alloc"]
 # `cargo build --no-default-features --features libm`.
 # The `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
 # without `std`. The particle and ensemble filters, the distributed,
-# consensus and sparse information filters, and the `parallel`, `opencv`,
-# `prometheus-metrics` and `tracing-subscriber` features need `std`.
+# consensus and sparse information filters, and the `parallel`, `chacha`,
+# `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`.
 libm = ["num-traits/libm", "nalgebra?/libm"]
 nalgebra = ["dep:nalgebra"]
 opencv = ["dep:opencv", "std"]
 parallel = ["rayon", "std"]
+chacha = ["dep:rand_chacha", "std"]
 serde = ["dep:serde", "serde/derive"]
 adskalman = ["dep:adskalman"]
 tracing-subscriber = ["dep:tracing-subscriber", "std"]
@@ -52,6 +53,7 @@ opencv = { version = ">=0.88.4, <0.103", optional = true }
 rayon = { version = "1.7", optional = true }
 serde = { version = "1.0", default-features = false, features = ["derive", "alloc"], optional = true }
 adskalman = { version = "0.17.0", optional = true, default-features = false }
+rand_chacha = { version = "0.3", optional = true, default-features = false }
 log = { version = "0.4.28", optional = true }
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"], optional = true }
 prometheus-client = { version = "0.24.0", optional = true }

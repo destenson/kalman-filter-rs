@@ -9,10 +9,10 @@ use crate::prelude::*;
 
 use crate::linalg::all_finite;
 use crate::logging::{format_state, log_filter_dimensions, state_norm};
+use crate::rng::FilterRng;
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
 use num_traits::{One, Zero};
 use rand::distributions::Distribution;
-use rand::thread_rng;
 use rand_distr::Normal;
 
 /// Statistics computed from an ensemble
@@ -101,6 +101,10 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// Where the filter draws its random numbers: unseeded by default, or
+    /// seeded with
+    /// [`EnsembleKalmanFilterBuilder::seed`](crate::EnsembleKalmanFilterBuilder::seed).
+    pub rng: FilterRng,
     /// When the `_par` methods use rayon's thread pool (see
     /// [`ParallelTuning`](crate::ParallelTuning)). Only present with the
     /// `parallel` feature.
@@ -166,6 +170,37 @@ where
         localization_radius: T,
         control: Option<Vec<T>>,
     ) -> KalmanResult<Self> {
+        Self::initialize_with_rng(
+            system,
+            initial_mean,
+            initial_spread,
+            ensemble_size,
+            process_noise,
+            measurement_noise,
+            dt,
+            inflation_factor,
+            localization_radius,
+            control,
+            FilterRng::default(),
+        )
+    }
+
+    /// [`Self::initialize`], drawing the initial ensemble from `rng` and
+    /// keeping it for later steps.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn initialize_with_rng(
+        system: S,
+        initial_mean: Vec<T>,
+        initial_spread: Vec<T>,
+        ensemble_size: usize,
+        process_noise: Vec<T>,
+        measurement_noise: Vec<T>,
+        dt: T,
+        inflation_factor: T,
+        localization_radius: T,
+        control: Option<Vec<T>>,
+        mut filter_rng: FilterRng,
+    ) -> KalmanResult<Self> {
         let n = system.state_dim();
         let m = system.measurement_dim();
 
@@ -211,7 +246,7 @@ where
 
         // Initialize ensemble from initial distribution
         let mut ensemble = vec![T::zero(); n * ensemble_size];
-        let mut rng = thread_rng();
+        let mut rng = filter_rng.step();
 
         for j in 0..ensemble_size {
             for i in 0..n {
@@ -240,6 +275,7 @@ where
             localization_radius,
             control,
             dt,
+            rng: filter_rng,
             #[cfg(feature = "parallel")]
             parallel_tuning: crate::ParallelTuning::default(),
         })
@@ -529,7 +565,7 @@ where
 
         // Generate observation ensemble (perturbed observations)
         let mut obs_ensemble = vec![T::zero(); m_obs * m_state];
-        let mut rng = thread_rng();
+        let mut rng = self.rng.step();
 
         for j in 0..m_state {
             for i in 0..m_obs {
