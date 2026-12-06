@@ -206,6 +206,36 @@ where
 
     /// Predict step: propagate state and covariance using cubature points
     pub fn predict(&mut self) -> KalmanResult<()> {
+        self.predict_with(|f, points, n, num| {
+            transform_points(points, n, num, n, |point| {
+                f.system.state_transition(point, f.control.as_deref(), f.dt)
+            })
+        })
+    }
+
+    /// Parallel version of [`Self::predict`]: the cubature points are
+    /// propagated through the state transition on rayon's thread pool. The
+    /// system must be `Sync`. The result is the same as [`Self::predict`]'s.
+    #[cfg(feature = "parallel")]
+    pub fn predict_par(&mut self) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        self.predict_with(|f, points, n, num| {
+            crate::kernels::transform_points_par(points, n, num, n, |point| {
+                f.system.state_transition(point, f.control.as_deref(), f.dt)
+            })
+        })
+    }
+
+    /// The predict step shared by [`Self::predict`] and `predict_par`:
+    /// `transform(filter, points, n, num)` maps the `n x num` points through
+    /// the state transition.
+    fn predict_with(
+        &mut self,
+        transform: impl FnOnce(&Self, &[T], usize, usize) -> Vec<T>,
+    ) -> KalmanResult<()> {
         let n = self.state_dim;
         let num_points = 2 * n;
 
@@ -220,10 +250,7 @@ where
 
         // Propagate the points through the state transition, then take their
         // weighted mean and covariance (plus Q), exactly symmetric.
-        let transformed = transform_points(&self.cubature_points, n, num_points, n, |point| {
-            self.system
-                .state_transition(point, self.control.as_deref(), self.dt)
-        });
+        let transformed = transform(self, &self.cubature_points, n, num_points);
         let new_x = points_mean(&transformed, n, num_points, |_| self.weight);
         let mut new_P = points_cross_covariance(
             &transformed,
@@ -253,6 +280,35 @@ where
 
     /// Update step: incorporate measurement using cubature points
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
+        self.update_with(measurement, |f, points, n, num, m| {
+            transform_points(points, n, num, m, |point| f.system.measurement(point))
+        })
+    }
+
+    /// Parallel version of [`Self::update`]: the cubature points are mapped
+    /// through the measurement function on rayon's thread pool. The system
+    /// must be `Sync`. The result is the same as [`Self::update`]'s.
+    #[cfg(feature = "parallel")]
+    pub fn update_par(&mut self, measurement: &[T]) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        self.update_with(measurement, |f, points, n, num, m| {
+            crate::kernels::transform_points_par(points, n, num, m, |point| {
+                f.system.measurement(point)
+            })
+        })
+    }
+
+    /// The update step shared by [`Self::update`] and `update_par`:
+    /// `transform(filter, points, n, num, m)` maps the `n x num` points
+    /// through the measurement function.
+    fn update_with(
+        &mut self,
+        measurement: &[T],
+        transform: impl FnOnce(&Self, &[T], usize, usize, usize) -> Vec<T>,
+    ) -> KalmanResult<()> {
         let n = self.state_dim;
         let m = self.measurement_dim;
         let num_points = 2 * n;
@@ -270,9 +326,7 @@ where
         // the process noise), map them through the measurement function, and
         // apply the shared sigma-point update (Cholesky solve with S).
         let (offsets, x_points) = self.points_from_state()?;
-        let z_points = transform_points(&x_points, n, num_points, m, |point| {
-            self.system.measurement(point)
-        });
+        let z_points = transform(self, &x_points, n, num_points, m);
         let (new_x, new_P, y) = sigma_update(
             &self.x,
             &offsets,

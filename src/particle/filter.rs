@@ -183,6 +183,78 @@ where
     where
         F: Fn(&[T], T) -> Vec<T>,
     {
+        self.predict_with(|pf| {
+            let noise = pf.process_noise();
+            let mut rng = thread_rng();
+            pf.particles
+                .iter()
+                .map(|p| pf.propagate(&p.state, &motion_model, &noise, &mut rng))
+                .collect()
+        })
+    }
+
+    /// Parallel version of [`Self::predict`]: the particles are propagated
+    /// on rayon's thread pool, each thread drawing process noise from its own
+    /// `thread_rng`. `motion_model` must be `Sync`. The result has the same
+    /// distribution as [`Self::predict`], but not the same random draws.
+    #[cfg(feature = "parallel")]
+    pub fn predict_par<F>(&mut self, motion_model: F)
+    where
+        F: Fn(&[T], T) -> Vec<T> + Sync,
+        T: Send + Sync,
+    {
+        use rayon::prelude::*;
+        self.predict_with(|pf| {
+            let noise = pf.process_noise();
+            pf.particles
+                .par_iter()
+                .map_init(thread_rng, |rng, p| {
+                    pf.propagate(&p.state, &motion_model, &noise, rng)
+                })
+                .collect()
+        })
+    }
+
+    /// The process noise distribution of each state component, or `None`
+    /// where its standard deviation is not greater than 0.
+    fn process_noise(&self) -> Vec<Option<Normal<f64>>> {
+        self.process_noise_std
+            .iter()
+            .map(|s| {
+                let noise_std = KalmanScalar::to_f64(s);
+                (noise_std > 0.0f64).then(|| Normal::new(0.0, noise_std).unwrap())
+            })
+            .collect()
+    }
+
+    /// One particle's predicted state: `motion_model` plus process noise.
+    fn propagate<F, R>(
+        &self,
+        state: &[T],
+        motion_model: &F,
+        noise: &[Option<Normal<f64>>],
+        rng: &mut R,
+    ) -> Vec<T>
+    where
+        F: Fn(&[T], T) -> Vec<T>,
+        R: Rng,
+    {
+        // Apply motion model
+        let mut new_state = motion_model(state, self.dt);
+
+        // Add process noise
+        for i in 0..self.state_dim {
+            if let Some(normal) = &noise[i] {
+                new_state[i] = new_state[i] + T::from(normal.sample(rng)).unwrap();
+            }
+        }
+
+        new_state
+    }
+
+    /// The predict step shared by [`Self::predict`] and `predict_par`:
+    /// `propagate_all` returns every particle's predicted state.
+    fn predict_with(&mut self, propagate_all: impl FnOnce(&Self) -> Vec<Vec<T>>) {
         #[cfg(feature = "prometheus-metrics")]
         let _timer = crate::metrics::MetricsTimer::start();
 
@@ -193,24 +265,7 @@ where
             state_norm(&mean_state)
         );
 
-        let mut rng = thread_rng();
-        let mut new_states = Vec::with_capacity(self.particles.len());
-
-        for particle in &self.particles {
-            // Apply motion model
-            let mut new_state = motion_model(&particle.state, self.dt);
-
-            // Add process noise
-            for i in 0..self.state_dim {
-                let noise_std = KalmanScalar::to_f64(&self.process_noise_std[i]);
-                if noise_std > 0.0f64 {
-                    let normal = Normal::new(0.0, noise_std).unwrap();
-                    new_state[i] = new_state[i] + T::from(normal.sample(&mut rng)).unwrap();
-                }
-            }
-
-            new_states.push(new_state);
-        }
+        let new_states = propagate_all(self);
 
         // Never commit non-finite particles. `predict` cannot return an error
         // in 1.x, so the step is skipped and an error is logged.
@@ -267,6 +322,37 @@ where
         )
     }
 
+    /// Parallel version of [`Self::update`]: the likelihoods are computed on
+    /// rayon's thread pool. `likelihood_fn` must be `Sync`. The reweighting
+    /// and any resampling that follow are the same as in [`Self::update`].
+    #[cfg(feature = "parallel")]
+    pub fn update_par<F>(&mut self, measurement: &[T], likelihood_fn: F) -> KalmanResult<()>
+    where
+        F: Fn(&[T], &[T]) -> T + Sync,
+        T: Send + Sync,
+    {
+        use rayon::prelude::*;
+
+        #[cfg(feature = "prometheus-metrics")]
+        let _timer = crate::metrics::MetricsTimer::start();
+
+        debug!(
+            "Particle Filter update: {}",
+            format_state(measurement, "measurement")
+        );
+
+        let likelihoods: Vec<T> = self
+            .particles
+            .par_iter()
+            .map(|p| likelihood_fn(&p.state, measurement))
+            .collect();
+        self.apply_likelihoods(
+            &likelihoods,
+            #[cfg(feature = "prometheus-metrics")]
+            _timer,
+        )
+    }
+
     /// Update step with a Gaussian measurement model.
     ///
     /// `measurement_fn` maps a particle's state to the measurement it predicts.
@@ -291,6 +377,60 @@ where
             format_state(measurement, "measurement")
         );
 
+        self.check_gaussian_update(measurement)?;
+        let likelihoods = self
+            .particles
+            .iter()
+            .map(|p| self.gaussian_likelihood(measurement, &measurement_fn(&p.state)))
+            .collect::<KalmanResult<Vec<T>>>()?;
+        self.apply_likelihoods(
+            &likelihoods,
+            #[cfg(feature = "prometheus-metrics")]
+            _timer,
+        )
+    }
+
+    /// Parallel version of [`Self::update_gaussian`]: the predicted
+    /// measurements and likelihoods are computed on rayon's thread pool.
+    /// `measurement_fn` must be `Sync`. The errors are the same as for
+    /// [`Self::update_gaussian`], except that when several predictions have
+    /// the wrong length, which one is reported is not fixed.
+    #[cfg(feature = "parallel")]
+    pub fn update_gaussian_par<H>(
+        &mut self,
+        measurement: &[T],
+        measurement_fn: H,
+    ) -> KalmanResult<()>
+    where
+        H: Fn(&[T]) -> Vec<T> + Sync,
+        T: Send + Sync,
+    {
+        use rayon::prelude::*;
+
+        #[cfg(feature = "prometheus-metrics")]
+        let _timer = crate::metrics::MetricsTimer::start();
+
+        debug!(
+            "Particle Filter Gaussian update: {}",
+            format_state(measurement, "measurement")
+        );
+
+        self.check_gaussian_update(measurement)?;
+        let likelihoods = self
+            .particles
+            .par_iter()
+            .map(|p| self.gaussian_likelihood(measurement, &measurement_fn(&p.state)))
+            .collect::<KalmanResult<Vec<T>>>()?;
+        self.apply_likelihoods(
+            &likelihoods,
+            #[cfg(feature = "prometheus-metrics")]
+            _timer,
+        )
+    }
+
+    /// Check the measurement length and the noise standard deviations for a
+    /// Gaussian update.
+    fn check_gaussian_update(&self, measurement: &[T]) -> KalmanResult<()> {
         let m = self.measurement_noise_std.len();
         if measurement.len() != m {
             return Err(KalmanError::DimensionMismatch {
@@ -308,35 +448,32 @@ where
                 KalmanScalar::to_f64(bad)
             )));
         }
+        Ok(())
+    }
 
+    /// The Gaussian likelihood of `measurement` around one particle's
+    /// `predicted` measurement.
+    fn gaussian_likelihood(&self, measurement: &[T], predicted: &[T]) -> KalmanResult<T> {
+        let m = self.measurement_noise_std.len();
+        if predicted.len() != m {
+            return Err(KalmanError::DimensionMismatch {
+                expected: (m, 1),
+                actual: (predicted.len(), 1),
+            });
+        }
         // likelihood = exp(-1/2 * sum(((z_i - h_i) / std_i)^2)); the
         // normalising constant is the same for every particle and cancels.
         let half = T::from(0.5).unwrap();
-        let mut likelihoods = Vec::with_capacity(self.particles.len());
-        for particle in &self.particles {
-            let predicted = measurement_fn(&particle.state);
-            if predicted.len() != m {
-                return Err(KalmanError::DimensionMismatch {
-                    expected: (m, 1),
-                    actual: (predicted.len(), 1),
-                });
-            }
-            let mut sq = T::zero();
-            for ((&z, &h), &std) in measurement
-                .iter()
-                .zip(&predicted)
-                .zip(&self.measurement_noise_std)
-            {
-                let r = (z - h) / std;
-                sq = sq + r * r;
-            }
-            likelihoods.push((-half * sq).exp());
+        let mut sq = T::zero();
+        for ((&z, &h), &std) in measurement
+            .iter()
+            .zip(predicted)
+            .zip(&self.measurement_noise_std)
+        {
+            let r = (z - h) / std;
+            sq = sq + r * r;
         }
-        self.apply_likelihoods(
-            &likelihoods,
-            #[cfg(feature = "prometheus-metrics")]
-            _timer,
-        )
+        Ok((-half * sq).exp())
     }
 
     /// Reweight the particles by `likelihoods` (one per particle) and resample

@@ -93,6 +93,11 @@ name = "opencv_comparison"
 harness = false
 required-features = ["opencv"]
 
+[[bench]]
+name = "parallel"
+harness = false
+required-features = ["parallel"]
+
 
 [[example]]
 path = "examples/main.rs"

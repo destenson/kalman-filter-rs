@@ -582,6 +582,38 @@ pub(crate) fn transform_points<T: KalmanScalar>(
     out
 }
 
+/// Parallel version of [`transform_points`]: the points are mapped on
+/// rayon's thread pool.
+#[cfg(feature = "parallel")]
+pub(crate) fn transform_points_par<T: KalmanScalar + Send + Sync>(
+    points: &[T],
+    n: usize,
+    num: usize,
+    dim: usize,
+    f: impl Fn(&[T]) -> Vec<T> + Sync,
+) -> Vec<T> {
+    use rayon::prelude::*;
+    let mapped: Vec<Vec<T>> = (0..num)
+        .into_par_iter()
+        .map_init(
+            || vec![T::zero(); n],
+            |point, i| {
+                for j in 0..n {
+                    point[j] = points[j * num + i];
+                }
+                f(point)
+            },
+        )
+        .collect();
+    let mut out = vec![T::zero(); dim * num];
+    for (i, mapped) in mapped.iter().enumerate() {
+        for j in 0..dim {
+            out[j * num + i] = mapped[j];
+        }
+    }
+    out
+}
+
 /// Weighted mean of the points (columns) of a `dim x num` point set.
 pub(crate) fn points_mean<T: KalmanScalar>(
     points: &[T],

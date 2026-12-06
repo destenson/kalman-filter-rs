@@ -149,6 +149,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | `legacy` | Legacy `KalmanFilter` API compatibility layer (see the `legacy` example) |
 | `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
+| `parallel` | `_par` versions of the particle, ensemble, unscented and cubature filter steps that run on `rayon`'s thread pool (see [Parallel processing](#parallel-processing)) |
 
 ### `no_std`
 
@@ -214,7 +215,6 @@ The following features are declared for planned work but **do not change any beh
 
 | Feature | Planned |
 |---------|---------|
-| `parallel` | Parallel processing via `rayon` for ensemble/particle filters |
 | `serde` | Serialization of filter state |
 | `alloc` | Allocation-only (no `std`) builds |
 
@@ -302,7 +302,32 @@ The library is optimized for:
 - **Numerical stability**: Joseph-form update and exact covariance symmetry in the linear and extended filters, condition checking
 - **Zero-cost abstractions**: Generic programming with monomorphization
 
-`KalmanFilter`, `StaticKalmanFilter` and the Extended Kalman Filter use the Joseph-form covariance update, and the Unscented and Cubature filters use its sigma-point form. The Information Filter updates in information form (adding `HᵀR⁻¹H` to the information matrix), so it has no `P = (I - KH)P` step. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). No parallelism is implemented yet (see the `parallel` feature above).
+`KalmanFilter`, `StaticKalmanFilter` and the Extended Kalman Filter use the Joseph-form covariance update, and the Unscented and Cubature filters use its sigma-point form. The Information Filter updates in information form (adding `HᵀR⁻¹H` to the information matrix), so it has no `P = (I - KH)P` step. Because `KalmanFilter::predict` returns nothing in 1.x, a predict step that would produce a non-finite estimate is skipped and logged as an error rather than reported. The Extended Kalman Filter's `predict`, the Ensemble Kalman Filter's `forecast` and the Particle Filter's `predict` do the same. The Particle Filter's `update` returns `FilterDivergence` for a NaN or infinite likelihood without changing the weights, and logs a warning when every particle has zero likelihood (the weights reset to uniform). The `_par` methods of the `parallel` feature handle these cases in the same way.
+
+### Parallel processing
+
+With the `parallel` feature, these methods run the per-particle, per-member or per-point work on `rayon`'s thread pool. The serial methods are unchanged, so you choose where to use threads:
+
+| Filter | Parallel methods | What runs in parallel |
+|--------|------------------|-----------------------|
+| `ParticleFilter` | `predict_par`, `update_par`, `update_gaussian_par` | The motion model and process noise, and the likelihoods |
+| `EnsembleKalmanFilter` | `forecast_par`, `update_par`, `update_localized_par` | The state transition and measurement function of each member, the ensemble covariances and the member updates |
+| `UnscentedKalmanFilter`, `CubatureKalmanFilter` | `predict_par`, `update_par` | The state transition and measurement function of each sigma or cubature point |
+
+The closures and systems they call must be `Sync`. Each method gives the same result as its serial counterpart, except that `ParticleFilter::predict_par` draws its process noise from each thread's own random number generator, so its draws differ (with the same distribution).
+
+Threads only pay off when each call has enough work to cover the cost of handing it to the pool, which was 20 to 40 µs per parallel section on the 4-core machine measured here. Measured speedups (serial time / parallel time, above 1 is faster):
+
+| Workload | Speedup |
+|----------|---------|
+| Particle filter predict, 4 states, O(n) motion model: 1,000 / 10,000 / 100,000 particles | 0.58 / 0.78 / 1.37 |
+| Particle filter predict, motion model of about 0.5 µs per call: 1,000 / 10,000 / 100,000 particles | 1.95 / 2.44 / 2.92 |
+| Particle filter Gaussian update: 1,000 / 10,000 / 100,000 particles | 0.25 / 1.05 / 1.42 |
+| Ensemble forecast, n = 12, model of about 1.6 µs per call: 100 / 500 / 2,000 members | 1.57 / 2.43 / 2.82 |
+| Ensemble update, n = 32: 100 / 500 / 2,000 members | 0.78 / 1.41 / 1.94 |
+| Unscented or cubature predict + update, n = 4 / 12 / 32, O(n) model | 0.02 / 0.06 / 0.36 |
+
+So use the `_par` methods for large particle sets and ensembles, or for models that are expensive to evaluate, and benchmark your own model: below a few thousand particles or members with a cheap model, and for the unscented and cubature filters at these sizes, the serial methods are faster.
 
 ## Examples
 

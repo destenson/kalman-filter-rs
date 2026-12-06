@@ -277,6 +277,23 @@ where
 
     /// Forecast step: propagate ensemble through nonlinear model
     pub fn forecast(&mut self) {
+        self.forecast_with::<Serial>()
+    }
+
+    /// Parallel version of [`Self::forecast`]: the members are propagated
+    /// through the state transition on rayon's thread pool. The system must
+    /// be `Sync`. The result is the same as [`Self::forecast`]'s.
+    #[cfg(feature = "parallel")]
+    pub fn forecast_par(&mut self)
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        self.forecast_with::<Parallel>()
+    }
+
+    /// The forecast step shared by [`Self::forecast`] and `forecast_par`.
+    fn forecast_with<E: Exec<T, S>>(&mut self) {
         let n = self.state_dim;
         let m = self.ensemble_size;
 
@@ -288,26 +305,11 @@ where
             state_norm(&prior_stats.spread)
         );
 
-        // Propagate each ensemble member
-        let mut new_ensemble = vec![T::zero(); n * m];
-
-        for j in 0..m {
-            // Extract member j
-            let mut member = vec![T::zero(); n];
-            for i in 0..n {
-                member[i] = self.ensemble[i * m + j];
-            }
-
-            // Propagate through nonlinear model
-            let propagated =
-                self.system
-                    .state_transition(&member, self.control.as_deref(), self.dt);
-
-            // Store in new ensemble
-            for i in 0..n {
-                new_ensemble[i * m + j] = propagated[i];
-            }
-        }
+        // Propagate each ensemble member through the nonlinear model
+        let mut new_ensemble = E::map_members(self, n, |f, member| {
+            f.system
+                .state_transition(member, f.control.as_deref(), f.dt)
+        });
 
         // Apply multiplicative inflation to maintain spread
         if self.inflation_factor > T::one() {
@@ -347,7 +349,21 @@ where
 
     /// Update step: assimilate observations using stochastic EnKF
     pub fn update(&mut self, observation: &[T]) -> KalmanResult<()> {
-        self.update_with_tapers(observation, None)
+        self.update_with_tapers::<Serial>(observation, None)
+    }
+
+    /// Parallel version of [`Self::update`]: the members are mapped through
+    /// the measurement function, and the ensemble covariances and the member
+    /// updates are computed, on rayon's thread pool. The system must be
+    /// `Sync`. The perturbed observations are drawn as in [`Self::update`],
+    /// and the result is otherwise the same.
+    #[cfg(feature = "parallel")]
+    pub fn update_par(&mut self, observation: &[T]) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        self.update_with_tapers::<Parallel>(observation, None)
     }
 
     /// Update step with covariance localization.
@@ -371,6 +387,35 @@ where
         state_positions: &[T],
         observation_positions: &[T],
     ) -> KalmanResult<()> {
+        let tapers = self.localization_tapers(state_positions, observation_positions)?;
+        self.update_with_tapers::<Serial>(observation, tapers)
+    }
+
+    /// Parallel version of [`Self::update_localized`], parallelised as
+    /// [`Self::update_par`] is. The system must be `Sync`.
+    #[cfg(feature = "parallel")]
+    pub fn update_localized_par(
+        &mut self,
+        observation: &[T],
+        state_positions: &[T],
+        observation_positions: &[T],
+    ) -> KalmanResult<()>
+    where
+        S: Sync,
+        T: Send + Sync,
+    {
+        let tapers = self.localization_tapers(state_positions, observation_positions)?;
+        self.update_with_tapers::<Parallel>(observation, tapers)
+    }
+
+    /// Check the localization positions and compute the state-observation and
+    /// observation-observation tapers, or `None` when localization is off.
+    #[allow(clippy::type_complexity)]
+    fn localization_tapers(
+        &self,
+        state_positions: &[T],
+        observation_positions: &[T],
+    ) -> KalmanResult<Option<(Vec<T>, Vec<T>)>> {
         if state_positions.len() != self.state_dim {
             return Err(KalmanError::DimensionMismatch {
                 expected: (self.state_dim, 1),
@@ -410,13 +455,13 @@ where
         } else {
             None
         };
-        self.update_with_tapers(observation, tapers)
+        Ok(tapers)
     }
 
     /// The update shared by [`Self::update`] and [`Self::update_localized`].
     /// `tapers` holds the state-observation (n x m) and observation-observation
     /// (m x m) localization tapers, or `None` for no localization.
-    fn update_with_tapers(
+    fn update_with_tapers<E: Exec<T, S>>(
         &mut self,
         observation: &[T],
         tapers: Option<(Vec<T>, Vec<T>)>,
@@ -457,19 +502,7 @@ where
         }
 
         // Transform ensemble through observation operator
-        let mut H_ensemble = vec![T::zero(); m_obs * m_state];
-        for j in 0..m_state {
-            let mut member = vec![T::zero(); n];
-            for i in 0..n {
-                member[i] = self.ensemble[i * m_state + j];
-            }
-
-            let h_x = self.system.measurement(&member);
-
-            for i in 0..m_obs {
-                H_ensemble[i * m_state + j] = h_x[i];
-            }
-        }
+        let H_ensemble = E::map_members(self, m_obs, |f, member| f.system.measurement(member));
 
         // Compute observation ensemble mean
         let mut H_mean = vec![T::zero(); m_obs];
@@ -493,27 +526,18 @@ where
             self.R.clone()
         };
 
-        for i in 0..n {
-            for k in 0..m_obs {
-                for j in 0..m_state {
-                    let x_anomaly = self.ensemble[i * m_state + j] - stats.mean[i];
-                    let h_anomaly = H_ensemble[k * m_state + j] - H_mean[k];
-                    P_xh[i * m_obs + k] =
-                        P_xh[i * m_obs + k] + x_anomaly * h_anomaly / T::from(m_state - 1).unwrap();
-                }
-            }
-        }
-
-        for i in 0..m_obs {
-            for k in 0..m_obs {
-                for j in 0..m_state {
-                    let h_anomaly_i = H_ensemble[i * m_state + j] - H_mean[i];
-                    let h_anomaly_k = H_ensemble[k * m_state + j] - H_mean[k];
-                    P_hh[i * m_obs + k] = P_hh[i * m_obs + k]
-                        + h_anomaly_i * h_anomaly_k / T::from(m_state - 1).unwrap();
-                }
-            }
-        }
+        let x_members = Members {
+            values: &self.ensemble,
+            mean: &stats.mean,
+            size: m_state,
+        };
+        let h_members = Members {
+            values: &H_ensemble,
+            mean: &H_mean,
+            size: m_state,
+        };
+        E::add_cross_covariance(&mut P_xh, x_members, h_members);
+        E::add_cross_covariance(&mut P_hh, h_members, h_members);
 
         if let Some((taper_xh, taper_hh)) = &tapers {
             for (p, &t) in P_xh.iter_mut().zip(taper_xh) {
@@ -537,22 +561,13 @@ where
             }
         }
 
-        // Update each ensemble member
-        for j in 0..m_state {
-            // Compute innovation for member j
-            let mut innovation = vec![T::zero(); m_obs];
-            for i in 0..m_obs {
-                innovation[i] = obs_ensemble[i * m_state + j] - H_ensemble[i * m_state + j];
-            }
-
-            // Update member j
-            for i in 0..n {
-                for k in 0..m_obs {
-                    self.ensemble[i * m_state + j] =
-                        self.ensemble[i * m_state + j] + K[i * m_obs + k] * innovation[k];
-                }
-            }
-        }
+        // Update each ensemble member with its own innovation
+        let innovations: Vec<T> = obs_ensemble
+            .iter()
+            .zip(&H_ensemble)
+            .map(|(&o, &h)| o - h)
+            .collect();
+        E::apply_gain(&mut self.ensemble, &K, &innovations, m_obs, m_state);
 
         let final_stats = self.compute_statistics();
         debug!(
@@ -573,6 +588,173 @@ where
     /// Get ensemble spread
     pub fn spread(&self) -> Vec<T> {
         self.compute_statistics().spread
+    }
+}
+
+/// The members of an ensemble (`rows x size`, one member per column) and
+/// the mean of each row.
+#[derive(Clone, Copy)]
+struct Members<'a, T> {
+    values: &'a [T],
+    mean: &'a [T],
+    size: usize,
+}
+
+/// Map every member (column) of the filter's ensemble through `f`, which
+/// returns a `dim`-vector, and return the results as a `dim x size` ensemble.
+fn map_member<T, S, F>(
+    filter: &EnsembleKalmanFilter<T, S>,
+    member: &mut [T],
+    j: usize,
+    f: &F,
+) -> Vec<T>
+where
+    T: KalmanScalar,
+    S: NonlinearSystem<T>,
+    F: Fn(&EnsembleKalmanFilter<T, S>, &[T]) -> Vec<T>,
+{
+    let m = filter.ensemble_size;
+    for (i, v) in member.iter_mut().enumerate() {
+        *v = filter.ensemble[i * m + j];
+    }
+    f(filter, member)
+}
+
+/// Scatter mapped members (one vector per member) into a `dim x size`
+/// ensemble.
+fn scatter_members<T: KalmanScalar>(mapped: &[Vec<T>], dim: usize) -> Vec<T> {
+    let size = mapped.len();
+    let mut out = vec![T::zero(); dim * size];
+    for (j, v) in mapped.iter().enumerate() {
+        for i in 0..dim {
+            out[i * size + j] = v[i];
+        }
+    }
+    out
+}
+
+/// Add row `i` of the ensemble cross-covariance of `a` and `b`,
+/// `sum_j (a_ij - mean_a_i)(b_kj - mean_b_k) / (size - 1)` for each `k`, to
+/// `row`.
+fn add_cross_covariance_row<T: KalmanScalar>(
+    row: &mut [T],
+    i: usize,
+    a: Members<'_, T>,
+    b: Members<'_, T>,
+) {
+    let size = a.size;
+    let denom = T::from(size - 1).unwrap();
+    for (k, p) in row.iter_mut().enumerate() {
+        for j in 0..size {
+            let a_anomaly = a.values[i * size + j] - a.mean[i];
+            let b_anomaly = b.values[k * size + j] - b.mean[k];
+            *p = *p + a_anomaly * b_anomaly / denom;
+        }
+    }
+}
+
+/// Add `K * innovation_j` to each member `j` in row `row` of the ensemble.
+fn apply_gain_row<T: KalmanScalar>(row: &mut [T], gain_row: &[T], innovations: &[T], size: usize) {
+    for (j, e) in row.iter_mut().enumerate() {
+        for (k, &g) in gain_row.iter().enumerate() {
+            *e = *e + g * innovations[k * size + j];
+        }
+    }
+}
+
+/// How the per-member and per-row work of a forecast or update is run:
+/// [`Serial`] on the calling thread, `Parallel` on rayon's thread pool.
+trait Exec<T: KalmanScalar, S: NonlinearSystem<T>> {
+    /// Map every member through `f` (see [`map_member`]).
+    fn map_members<F>(filter: &EnsembleKalmanFilter<T, S>, dim: usize, f: F) -> Vec<T>
+    where
+        F: Fn(&EnsembleKalmanFilter<T, S>, &[T]) -> Vec<T> + Sync;
+    /// Add the cross-covariance of `a` and `b` to `out` (`rows_a x rows_b`).
+    fn add_cross_covariance(out: &mut [T], a: Members<'_, T>, b: Members<'_, T>);
+    /// Add `K * innovation_j` to each member `j` of `ensemble`.
+    fn apply_gain(ensemble: &mut [T], gain: &[T], innovations: &[T], m_obs: usize, size: usize);
+}
+
+/// Run the work on the calling thread.
+struct Serial;
+
+impl<T: KalmanScalar, S: NonlinearSystem<T>> Exec<T, S> for Serial {
+    fn map_members<F>(filter: &EnsembleKalmanFilter<T, S>, dim: usize, f: F) -> Vec<T>
+    where
+        F: Fn(&EnsembleKalmanFilter<T, S>, &[T]) -> Vec<T> + Sync,
+    {
+        let mut member = vec![T::zero(); filter.state_dim];
+        let mapped: Vec<Vec<T>> = (0..filter.ensemble_size)
+            .map(|j| map_member(filter, &mut member, j, &f))
+            .collect();
+        scatter_members(&mapped, dim)
+    }
+
+    fn add_cross_covariance(out: &mut [T], a: Members<'_, T>, b: Members<'_, T>) {
+        let cols = b.mean.len();
+        if cols == 0 {
+            return;
+        }
+        for (i, row) in out.chunks_mut(cols).enumerate() {
+            add_cross_covariance_row(row, i, a, b);
+        }
+    }
+
+    fn apply_gain(ensemble: &mut [T], gain: &[T], innovations: &[T], m_obs: usize, size: usize) {
+        if m_obs == 0 || size == 0 {
+            return;
+        }
+        for (row, gain_row) in ensemble.chunks_mut(size).zip(gain.chunks(m_obs)) {
+            apply_gain_row(row, gain_row, innovations, size);
+        }
+    }
+}
+
+/// Run the work on rayon's thread pool.
+#[cfg(feature = "parallel")]
+struct Parallel;
+
+#[cfg(feature = "parallel")]
+impl<T, S> Exec<T, S> for Parallel
+where
+    T: KalmanScalar + Send + Sync,
+    S: NonlinearSystem<T> + Sync,
+{
+    fn map_members<F>(filter: &EnsembleKalmanFilter<T, S>, dim: usize, f: F) -> Vec<T>
+    where
+        F: Fn(&EnsembleKalmanFilter<T, S>, &[T]) -> Vec<T> + Sync,
+    {
+        use rayon::prelude::*;
+        let mapped: Vec<Vec<T>> = (0..filter.ensemble_size)
+            .into_par_iter()
+            .map_init(
+                || vec![T::zero(); filter.state_dim],
+                |member, j| map_member(filter, member, j, &f),
+            )
+            .collect();
+        scatter_members(&mapped, dim)
+    }
+
+    fn add_cross_covariance(out: &mut [T], a: Members<'_, T>, b: Members<'_, T>) {
+        use rayon::prelude::*;
+        let cols = b.mean.len();
+        if cols == 0 {
+            return;
+        }
+        out.par_chunks_mut(cols)
+            .enumerate()
+            .for_each(|(i, row)| add_cross_covariance_row(row, i, a, b));
+    }
+
+    fn apply_gain(ensemble: &mut [T], gain: &[T], innovations: &[T], m_obs: usize, size: usize) {
+        use rayon::prelude::*;
+        if m_obs == 0 || size == 0 {
+            return;
+        }
+        ensemble
+            .par_chunks_mut(size)
+            .zip(gain.par_chunks(m_obs))
+            .for_each(|(row, gain_row)| apply_gain_row(row, gain_row, innovations, size));
     }
 }
 

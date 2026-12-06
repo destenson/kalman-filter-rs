@@ -16,7 +16,7 @@ Day-to-day work is tracked in Linear.
 
 ## Platforms and integration
 - `no_std` (core + alloc) support for embedded targets
-- Implement the declared `parallel`, `serde` and `opencv` features
+- Implement the declared `serde` and `opencv` features
 - CI on macOS and Windows as well as Linux
 
 ## Performance
