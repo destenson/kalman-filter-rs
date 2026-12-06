@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with the leading libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run, it was benchmarked with the same model and sizes on one of two machines. Each set of tables names its machine and includes `kalman_filters` measured on that machine, so ratios are only compared within one machine. Everything else is marked as not measured.
+This document compares `kalman_filters` with other Kalman filter implementations: first with the other Rust crates, then with widely used libraries in Python, C, C++, Java, Julia, MATLAB and R. Where a library could be run, it was benchmarked with the same model and sizes on one of two machines. Each set of tables names its machine and includes `kalman_filters` measured on that machine, so ratios are only compared within one machine. Everything else is marked as not measured.
 
 Last updated 2026-12-06, for `kalman_filters` 1.1.1.
 
@@ -148,6 +148,7 @@ Time per predict + update, lower is better. The factor in brackets is relative t
 Ahead:
 
 - Breadth of filter types: CKF, ensemble filtering with localization, and sparse and distributed information filtering are not offered together by any other general-purpose crate in the survey.
+- Built-in logging and, behind the `prometheus-metrics` feature, Prometheus metrics; no other crate in the survey exports metrics.
 - A runtime-sized API that needs no nalgebra types, for problems whose sizes are only known at run time.
 - UKF speed at larger state sizes, where it is second to smelly's dynamic UKF.
 
@@ -284,147 +285,33 @@ On this machine `kalman_filters` itself took between 1.2 and 1.8 times as long a
 - OpenCV and Commons Math allocate matrices in every call, so their fixed overhead dominates at small sizes. Python libraries pay roughly 15 µs of interpreter and NumPy overhead per step, which is why FilterPy is slow at n = 4 but competitive at n = 32.
 - Only pykalman's step-by-step `filter_update` was timed; its batch `filter` method over a whole sequence was not.
 
-## Our Rust Implementation Innovations
-- **Comprehensive Variant Coverage**: 7 filter types in one library
-- **Production Observability**: Built-in logging and Prometheus metrics
-- **Builder Pattern**: Dimension validation at build time
-- **Generic Scalar Support**: Works with f32/f64
-- **Validation Suite**: Analytical and textbook test cases (FilterPy/PyKalman cross-validation planned)
+## Practices in other libraries
 
-## Critical Feature Gaps
+Practices seen in the Kalman filter libraries of other languages that apply to a Rust crate.
 
-### High Priority (Must Have)
-1. **RTS Smoother**: Industry standard for offline processing
-2. **Square-root Forms**: Critical for numerical stability
-3. **UD Factorization**: Required for embedded systems
-4. **Automatic Differentiation**: For EKF Jacobians
-5. **Fixed-interval Smoothing**: Common requirement
+### MATLAB
+- An example for each filter type.
+- Sensor-fusion examples that combine IMU, GPS and vision measurements.
+- Tools that tune the noise parameters automatically.
 
-### Medium Priority (Should Have)
-6. **GPU Acceleration**: For large-scale problems
-7. **SIMD Optimization**: Performance improvement
-8. **Adaptive Noise Estimation**: Robustness
-9. **IMM (Interactive Multiple Model)**: Multi-hypothesis tracking
-10. **H-infinity Filter**: Robust estimation
+### C++
+- Matrix sizes fixed at compile time through templates, so the size checks cost nothing at run time.
+- Vectorized (SIMD) matrix operations.
+- Predictable memory use: no allocation during predict and update.
 
-### Low Priority (Nice to Have)
-11. **Symbolic Jacobians**: Developer convenience
-12. **ML Integration**: Neural Kalman filters
-13. **Visualization Tools**: Debugging aid
-14. **WASM Support**: Browser deployment
-15. **Python Bindings**: Cross-language usage
+### Python
+- Documentation that teaches the theory alongside the API.
+- Plotting and debugging tools for inspecting a filter run.
+- Standard test datasets for examples and tests.
 
-## Best Practices Extracted
-
-### From MATLAB
-- Provide comprehensive examples for each filter variant
-- Include sensor fusion scenarios (IMU, GPS, vision)
-- Automatic parameter tuning capabilities
-
-### From C++
-- Use template metaprogramming for zero-cost abstractions
-- Implement SIMD optimizations for matrix operations
-- Ensure deterministic memory allocation
-
-### From Python
-- Create educational documentation with theory
-- Provide visualization and debugging tools
-- Include standard test datasets
-
-### From Julia
-- Leverage multiple dispatch for clean APIs
-- Integrate with automatic differentiation
-- Support probabilistic programming patterns
-
-## Competitive Positioning
-
-### Our Unique Value Proposition
-1. **Widest Range of Filter Types in Rust**: CKF, ensemble and distributed information filters are not offered together by any other Rust crate
-2. **Production-Ready**: The only Rust crate in the survey with Prometheus metrics
-3. **Performance**: Behind the fastest Rust crates today (3 to 9× for KF and EKF); matching them is a goal, not a current property
-4. **Type Safety**: Compile-time guarantees unavailable in dynamic languages
-5. **Modern API**: Builder pattern and error handling
-
-### Target Markets
-- **Embedded Systems**: `no_std` with an allocator works today; allocation-free operation is not yet available
-- **Robotics**: ROS integration potential, real-time capable
-- **Autonomous Vehicles**: Safety-critical applications
-- **IoT/Edge**: Low memory footprint, efficient
-- **Scientific Computing**: Validated algorithms, numerical stability
-
-## Recommended Roadmap
-
-### Phase 1: Numerical Stability (Q1 2025)
-- [ ] Implement Square-root Kalman Filter
-- [ ] Add UD Factorization support
-- [ ] Implement Bierman-Thornton algorithm
-- [ ] Add numerical stability benchmarks
-
-### Phase 2: Smoothers (Q2 2025)
-- [ ] Implement RTS (Rauch-Tung-Striebel) smoother
-- [ ] Add Two-filter smoother
-- [ ] Implement Fixed-interval smoothing
-- [ ] Create smoothing examples
-
-### Phase 3: Performance (Q3 2025)
-- [ ] Add SIMD optimizations (portable_simd)
-- [ ] Implement GPU support (optional feature)
-- [ ] Optimize sparse matrix operations
-- [ ] Profile and optimize hot paths
-
-### Phase 4: Advanced Features (Q4 2025)
-- [ ] Automatic differentiation support
-- [ ] Adaptive noise estimation
-- [ ] IMM filter implementation
-- [ ] H-infinity filter
-
-### Phase 5: Ecosystem (2026)
-- [ ] Python bindings (PyO3)
-- [ ] ROS2 integration
-- [ ] WASM support
-- [ ] Visualization tools
-
-## Marketing Strategy
-
-### Positioning Statement
-"The most comprehensive, production-ready Kalman filter library in Rust, offering memory safety and observability for modern state estimation challenges."
-
-### Key Differentiators
-1. **Safety**: Memory-safe by design, no segfaults
-2. **Performance**: Goal: close the measured gap with the fastest Rust crates
-3. **Comprehensive**: 7 filter variants in one library
-4. **Observable**: Built-in metrics and logging
-5. **Validated**: Cross-checked against reference implementations
-
-### Target Audiences
-1. **Rust Developers**: Need production Kalman filtering
-2. **Embedded Engineers**: Migrating from C/C++
-3. **Robotics Teams**: Safety-critical applications
-4. **Research Groups**: Validated, documented algorithms
-5. **Industry**: Autonomous systems, IoT, aerospace
+### Julia
+- One API shared by every filter type, through multiple dispatch.
+- Jacobians computed by automatic differentiation.
+- Filters that can be used from probabilistic-programming tools.
 
 ## Conclusion
 
-Our Kalman filter implementation offers the widest range of filter types in the Rust ecosystem. It is behind the best Rust crates in speed, statically sized and allocation-free filters, smoothers, and square-root forms; the measured comparison above shows by how much.
-
-### Immediate Actions
-1. ✅ Complete this SOTA analysis
-2. Implement RTS smoother (highest demand)
-3. Add square-root forms for numerical stability
-4. Create migration guides from other libraries
-5. ✅ Publish benchmarks vs competitors in Rust, C, C++, Java, Python, Julia, Octave and R (MATLAB not run: needs a licence)
-
-### Success Metrics
-- Become the most downloaded Kalman filter crate on crates.io
-- Achieve 1000+ GitHub stars within 12 months
-- Get adopted by 3+ major robotics/autonomous projects
-- Maintain <5% performance overhead vs C++
-- Zero safety issues reported
-
----
-*Document Version: 1.2.0*  
-*Last Updated: 2026-12-06*  
-*Next Review: Q2 2025*
+`kalman_filters` has the widest range of filter types among the Rust crates surveyed. It is behind the best Rust crates in speed, statically sized and allocation-free filters, smoothers, and square-root forms; the measured comparison above shows by how much.
 
 [adskalman]: https://crates.io/crates/adskalman
 [kalmanfilt]: https://crates.io/crates/kalmanfilt
