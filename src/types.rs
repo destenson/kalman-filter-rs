@@ -8,20 +8,25 @@ use num_traits::Float;
 #[deprecated(note = "Use crate::error::{KalmanError, KalmanResult} instead")]
 pub use crate::error::{KalmanError, KalmanResult};
 
-/// Numerical safeguards of a linear measurement update, chosen per call with
-/// [`KalmanFilter::update_with`](crate::filter::KalmanFilter::update_with),
-/// `StaticKalmanFilter::update_with` and
-/// [`ExtendedKalmanFilter::update_with`](crate::ExtendedKalmanFilter::update_with).
+/// Numerical safeguards of a linear measurement update.
 ///
-/// The default, used by every `update`, is the Joseph-form covariance update
-/// followed by a check that the new covariance is PSD to working precision.
-/// [`UpdateOptions::fast`] turns both off: the update is cheaper, but on
-/// ill-conditioned models (for example R far below H P Hᵀ) rounding can leave
-/// the covariance indefinite, and nothing reports it. A non-finite result is
-/// always rejected.
+/// Each filter stores the options its `update` uses, set with the builders'
+/// `update_options` (for example
+/// [`KalmanFilterBuilder::update_options`](crate::KalmanFilterBuilder::update_options)),
+/// `StaticKalmanFilter::with_update_options`, or the `update_options` field.
+/// `update_with` overrides them for one call, in either direction: a filter
+/// built with [`UpdateOptions::fast`] can still run one update with
+/// [`UpdateOptions::checked`], and a default filter one with `fast`.
+///
+/// The default is [`UpdateOptions::checked`]: the Joseph-form covariance
+/// update followed by a check that the new covariance is PSD to working
+/// precision. [`UpdateOptions::fast`] turns both off: the update is cheaper,
+/// but on ill-conditioned models (for example R far below H P Hᵀ) rounding can
+/// leave the covariance indefinite, and nothing reports it. A non-finite
+/// result is always rejected.
 ///
 /// The default is planned to become [`UpdateOptions::fast`] in a future major
-/// release; in 1.x it stays the Joseph form with the PSD check.
+/// release; in 1.x it stays [`UpdateOptions::checked`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UpdateOptions {
@@ -40,8 +45,13 @@ impl Default for UpdateOptions {
 }
 
 impl UpdateOptions {
-    /// Joseph form and PSD check: the behaviour of `update`.
+    /// The default: the same as [`UpdateOptions::checked`].
     pub const fn new() -> Self {
+        Self::checked()
+    }
+
+    /// Joseph-form covariance update and PSD check.
+    pub const fn checked() -> Self {
         Self {
             joseph_form: true,
             check_psd: true,

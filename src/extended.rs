@@ -95,6 +95,10 @@ where
     pub control: Option<Vec<T>>,
     /// Time step
     pub dt: T,
+    /// The numerical safeguards [`update`](Self::update) uses. Defaults to
+    /// [`UpdateOptions::new`] (Joseph form and PSD check); set it to
+    /// [`UpdateOptions::fast`] to skip both.
+    pub update_options: UpdateOptions,
 }
 
 impl<T, S> ExtendedKalmanFilter<T, S>
@@ -186,6 +190,7 @@ where
             jacobian_strategy,
             control,
             dt,
+            update_options: UpdateOptions::default(),
         })
     }
 
@@ -284,14 +289,16 @@ where
 
     /// Update step: incorporate measurement using nonlinear measurement function
     ///
-    /// Uses the Joseph-form covariance update and rejects a covariance that is
-    /// not PSD to working precision; see [`update_with`](Self::update_with).
+    /// Uses the safeguards in [`update_options`](Self::update_options). By
+    /// default that is the Joseph-form covariance update and a check that
+    /// rejects a covariance that is not PSD to working precision.
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
-        self.update_with(measurement, UpdateOptions::default())
+        self.update_with(measurement, self.update_options)
     }
 
     /// [`update`](Self::update) with the numerical safeguards chosen by
-    /// `options`, for example [`UpdateOptions::fast`].
+    /// `options` for this call only, instead of
+    /// [`update_options`](Self::update_options).
     pub fn update_with(&mut self, measurement: &[T], options: UpdateOptions) -> KalmanResult<()> {
         let n = self.state_dim;
         let m = self.measurement_dim;

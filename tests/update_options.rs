@@ -1,9 +1,12 @@
 //! `UpdateOptions` and `update_with`: the default is unchanged, the simple
 //! form agrees with Joseph on a benign model, and turning the PSD check off
-//! accepts what the check would reject.
+//! accepts what the check would reject. A filter built with stored options
+//! uses them in plain `update`.
 
 use kalman_filters::filter::KalmanFilter;
-use kalman_filters::{KalmanError, UpdateOptions};
+use kalman_filters::{
+    ExtendedKalmanFilterBuilder, KalmanError, KalmanFilterBuilder, NonlinearSystem, UpdateOptions,
+};
 
 fn cv() -> KalmanFilter<f64> {
     KalmanFilter::initialize(
@@ -49,6 +52,7 @@ fn default_options_are_joseph_with_psd_check() {
     let o = UpdateOptions::default();
     assert!(o.joseph_form && o.check_psd);
     assert_eq!(o, UpdateOptions::new());
+    assert_eq!(o, UpdateOptions::checked());
     let f = UpdateOptions::fast();
     assert!(!f.joseph_form && !f.check_psd);
     assert_eq!(
@@ -131,6 +135,146 @@ fn fast_options_still_reject_bad_measurements() {
         Err(KalmanError::DimensionMismatch { .. })
     ));
     assert_eq!((kf.x.clone(), kf.P.clone()), before);
+}
+
+fn cv_built(options: Option<UpdateOptions>) -> KalmanFilter<f64> {
+    let b = KalmanFilterBuilder::new(2, 1)
+        .initial_state(vec![0.0, 1.0])
+        .initial_covariance(vec![1.0, 0.0, 0.0, 1.0])
+        .transition_matrix(vec![1.0, 0.1, 0.0, 1.0])
+        .process_noise(vec![0.01, 0.0, 0.0, 0.01])
+        .observation_matrix(vec![1.0, 0.0])
+        .measurement_noise(vec![0.1]);
+    match options {
+        Some(o) => b.update_options(o),
+        None => b,
+    }
+    .build()
+    .unwrap()
+}
+
+#[test]
+fn filters_store_the_default_options_unless_told_otherwise() {
+    assert_eq!(cv().update_options, UpdateOptions::default());
+    assert_eq!(cv_built(None).update_options, UpdateOptions::default());
+    assert_eq!(
+        cv_built(Some(UpdateOptions::fast())).update_options,
+        UpdateOptions::fast()
+    );
+}
+
+#[test]
+fn update_uses_the_stored_options_and_update_with_overrides_them() {
+    let (mut stored, mut per_call, mut joseph) = (
+        cv_built(Some(UpdateOptions::fast())),
+        cv(),
+        cv_built(Some(UpdateOptions::fast())),
+    );
+    for k in 0..50 {
+        let z = [(k as f64 * 0.3).sin()];
+        for f in [&mut stored, &mut per_call, &mut joseph] {
+            f.predict();
+        }
+        stored.update(&z).unwrap();
+        per_call.update_with(&z, UpdateOptions::fast()).unwrap();
+        joseph.update_with(&z, UpdateOptions::checked()).unwrap();
+        assert_eq!((&stored.x, &stored.P), (&per_call.x, &per_call.P));
+    }
+    let mut reference = cv();
+    for k in 0..50 {
+        reference.predict();
+        reference.update(&[(k as f64 * 0.3).sin()]).unwrap();
+    }
+    assert_eq!((&joseph.x, &joseph.P), (&reference.x, &reference.P));
+}
+
+#[test]
+fn stored_fast_options_accept_the_indefinite_result_unless_checked_per_call() {
+    let mut kf = ill_conditioned();
+    kf.update_options = UpdateOptions::fast();
+    let mut checked = ill_conditioned();
+    checked.update_options = UpdateOptions::fast();
+    kf.update(&[0.0]).unwrap();
+    assert!(det2(&kf.P) < 0.0, "{:?}", kf.P);
+    checked
+        .update_with(&[0.0], UpdateOptions::checked())
+        .unwrap();
+    assert!(checked.P[0] >= 0.0 && checked.P[3] >= 0.0);
+}
+
+struct Linear;
+impl NonlinearSystem<f64> for Linear {
+    fn state_transition(&self, x: &[f64], _: Option<&[f64]>, dt: f64) -> Vec<f64> {
+        vec![x[0] + dt * x[1], x[1]]
+    }
+    fn measurement(&self, x: &[f64]) -> Vec<f64> {
+        vec![x[0]]
+    }
+    fn state_jacobian(&self, _: &[f64], _: Option<&[f64]>, dt: f64) -> Vec<f64> {
+        vec![1.0, dt, 0.0, 1.0]
+    }
+    fn measurement_jacobian(&self, _: &[f64]) -> Vec<f64> {
+        vec![1.0, 0.0]
+    }
+    fn state_dim(&self) -> usize {
+        2
+    }
+    fn measurement_dim(&self) -> usize {
+        1
+    }
+}
+
+#[test]
+fn ekf_builder_stores_the_options_for_update() {
+    let build = |o: UpdateOptions| {
+        ExtendedKalmanFilterBuilder::new(Linear)
+            .initial_state(vec![0.0, 1.0])
+            .initial_covariance(vec![1.0, 0.0, 0.0, 1.0])
+            .process_noise(vec![0.01, 0.0, 0.0, 0.01])
+            .measurement_noise(vec![0.1])
+            .dt(0.1)
+            .update_options(o)
+            .build()
+            .unwrap()
+    };
+    let (mut stored, mut per_call) = (build(UpdateOptions::fast()), build(UpdateOptions::new()));
+    assert_eq!(per_call.update_options, UpdateOptions::default());
+    for k in 0..30 {
+        let z = [(k as f64 * 0.3).sin()];
+        stored.predict();
+        per_call.predict();
+        stored.update(&z).unwrap();
+        per_call.update_with(&z, UpdateOptions::fast()).unwrap();
+        assert_eq!((&stored.x, &stored.P), (&per_call.x, &per_call.P));
+    }
+}
+
+#[cfg(feature = "nalgebra")]
+#[test]
+fn static_filter_with_update_options_uses_them_in_update() {
+    use kalman_filters::nalgebra::{SMatrix, SVector};
+    use kalman_filters::StaticKalmanFilter;
+    let make = || {
+        StaticKalmanFilter::<f64, 1, 2>::new(
+            SVector::from([0.0, 1.0]),
+            SMatrix::identity(),
+            SMatrix::from_row_slice(&[1.0, 0.1, 0.0, 1.0]),
+            SMatrix::identity() * 0.01,
+            SMatrix::from_row_slice(&[1.0, 0.0]),
+            SMatrix::from([[0.1]]),
+        )
+    };
+    assert_eq!(make().update_options, UpdateOptions::default());
+    let mut stored = make().with_update_options(UpdateOptions::fast());
+    let mut per_call = make();
+    for k in 0..30 {
+        let z = SVector::from([(k as f64 * 0.3).sin()]);
+        stored.predict();
+        per_call.predict();
+        stored.update(&z).unwrap();
+        per_call.update_with(&z, UpdateOptions::fast()).unwrap();
+        assert_eq!((stored.x, stored.P), (per_call.x, per_call.P));
+    }
 }
 
 #[cfg(feature = "nalgebra")]

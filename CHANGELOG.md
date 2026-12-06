@@ -4,7 +4,11 @@
 
 ### Added
 
-- `UpdateOptions` and `update_with` on `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter`, to choose the numerical safeguards of an update. The default, which `update` uses, is unchanged: the Joseph-form covariance update and a check that the new covariance is PSD to working precision. `UpdateOptions::fast()` uses `P = P - K(HP)` (kept exactly symmetric) and skips the PSD check. It is faster, but on ill-conditioned models the covariance can become indefinite without an error. Non-finite results are still rejected. The default is planned to become `fast()` in a future major release.
+- `UpdateOptions` chooses the numerical safeguards of an update for `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter`. Each filter stores its options in a new `update_options` field, which plain `update` uses. Set them with `update_options(..)` on `KalmanFilterBuilder` and `ExtendedKalmanFilterBuilder`, or `with_update_options(..)` on `StaticKalmanFilter`. `update_with(measurement, options)` overrides them for one call, in either direction. The default, `UpdateOptions::checked()`, is unchanged: the Joseph-form covariance update and a check that the new covariance is PSD to working precision. `UpdateOptions::fast()` uses `P = P - K(HP)` (kept exactly symmetric) and skips the PSD check. It is faster, but on ill-conditioned models the covariance can become indefinite without an error. Non-finite results are still rejected. The default is planned to become `fast()` in a future major release.
+
+### Changed behaviour
+
+- `KalmanFilter`, `StaticKalmanFilter` and `ExtendedKalmanFilter` have a new public field, `update_options`. Code that builds one of them with a struct literal must add it (`update_options: UpdateOptions::default()` keeps the previous behaviour). Code that uses the constructors or builders is unaffected.
 
 ### Changed
 

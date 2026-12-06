@@ -59,6 +59,10 @@ where
     pub H: Vec<T>,
     /// Measurement noise covariance (M x M) - row major
     pub R: Vec<T>,
+    /// The numerical safeguards [`update`](Self::update) uses. Defaults to
+    /// [`UpdateOptions::new`] (Joseph form and PSD check); set it to
+    /// [`UpdateOptions::fast`] to skip both.
+    pub update_options: UpdateOptions,
 }
 
 impl<T> KalmanFilter<T>
@@ -79,6 +83,7 @@ where
             Q: vec![T::zero(); n * n],
             H: vec![T::zero(); m * n],
             R: vec![T::zero(); m * m],
+            update_options: UpdateOptions::default(),
         }
     }
 
@@ -203,6 +208,7 @@ where
             Q: process_noise,
             H: observation_matrix,
             R: measurement_noise,
+            update_options: UpdateOptions::default(),
         })
     }
 
@@ -257,14 +263,16 @@ where
 
     /// Update step: incorporate measurement to correct state estimate.
     ///
-    /// Uses the Joseph-form covariance update and rejects a covariance that is
-    /// not PSD to working precision; see [`update_with`](Self::update_with).
+    /// Uses the safeguards in [`update_options`](Self::update_options). By
+    /// default that is the Joseph-form covariance update and a check that
+    /// rejects a covariance that is not PSD to working precision.
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
-        self.update_with(measurement, UpdateOptions::default())
+        self.update_with(measurement, self.update_options)
     }
 
     /// [`update`](Self::update) with the numerical safeguards chosen by
-    /// `options`, for example [`UpdateOptions::fast`].
+    /// `options` for this call only, instead of
+    /// [`update_options`](Self::update_options).
     pub fn update_with(&mut self, measurement: &[T], options: UpdateOptions) -> KalmanResult<()> {
         let n = self.state_dim;
         let m = self.measurement_dim;
@@ -463,6 +471,10 @@ where
     pub H: SMatrix<T, M, N>,
     /// Measurement noise covariance (M x M)
     pub R: SMatrix<T, M, M>,
+    /// The numerical safeguards [`update`](Self::update) uses. Defaults to
+    /// [`UpdateOptions::new`] (Joseph form and PSD check); set it to
+    /// [`UpdateOptions::fast`] to skip both.
+    pub update_options: UpdateOptions,
 }
 
 #[cfg(feature = "nalgebra")]
@@ -486,7 +498,15 @@ where
             Q: process_noise,
             H: observation_matrix,
             R: measurement_noise,
+            update_options: UpdateOptions::default(),
         }
+    }
+
+    /// Sets [`update_options`](Self::update_options), for example
+    /// `StaticKalmanFilter::new(..).with_update_options(UpdateOptions::fast())`.
+    pub fn with_update_options(mut self, options: UpdateOptions) -> Self {
+        self.update_options = options;
+        self
     }
 
     /// Predict step: propagate state and covariance forward.
@@ -527,17 +547,19 @@ where
 
     /// Update step: incorporate measurement to correct state estimate.
     ///
-    /// Runs the same math as [`KalmanFilter::update`] (Cholesky solve with S
-    /// and the Joseph-form covariance update) on stack storage, with no heap
-    /// allocation. An update that would produce a non-finite estimate or a
-    /// covariance that is not PSD to working precision returns an error and
-    /// leaves the filter unchanged.
+    /// Runs the same math as [`KalmanFilter::update`] (Cholesky solve with S,
+    /// and the safeguards in [`update_options`](Self::update_options)) on
+    /// stack storage, with no heap allocation. An update that would produce a
+    /// non-finite estimate, or with the default options a covariance that is
+    /// not PSD to working precision, returns an error and leaves the filter
+    /// unchanged.
     pub fn update(&mut self, measurement: &SVector<T, M>) -> KalmanResult<()> {
-        self.update_with(measurement, UpdateOptions::default())
+        self.update_with(measurement, self.update_options)
     }
 
     /// [`update`](Self::update) with the numerical safeguards chosen by
-    /// `options`, for example [`UpdateOptions::fast`].
+    /// `options` for this call only, instead of
+    /// [`update_options`](Self::update_options).
     pub fn update_with(
         &mut self,
         measurement: &SVector<T, M>,

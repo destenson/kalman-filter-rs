@@ -3,7 +3,9 @@
 use crate::prelude::*;
 
 use crate::extended::ExtendedKalmanFilter;
-use crate::types::{JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem};
+use crate::types::{
+    JacobianStrategy, KalmanError, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions,
+};
 
 /// Builder for constructing Extended Kalman Filters
 ///
@@ -44,6 +46,7 @@ where
     dt: Option<T>,
     jacobian_strategy: JacobianStrategy,
     control: Option<Vec<T>>,
+    update_options: UpdateOptions,
 }
 
 impl<T, S> ExtendedKalmanFilterBuilder<T, S>
@@ -67,6 +70,7 @@ where
             dt: None,
             jacobian_strategy: JacobianStrategy::Analytical,
             control: None,
+            update_options: UpdateOptions::default(),
         }
     }
 
@@ -112,6 +116,13 @@ where
         self
     }
 
+    /// Set the numerical safeguards that `update` uses, for example
+    /// [`UpdateOptions::fast`]. Defaults to [`UpdateOptions::new`].
+    pub fn update_options(mut self, options: UpdateOptions) -> Self {
+        self.update_options = options;
+        self
+    }
+
     /// Build the Extended Kalman Filter
     pub fn build(self) -> KalmanResult<ExtendedKalmanFilter<T, S>> {
         let n = self.system.state_dim();
@@ -144,7 +155,7 @@ where
             .ok_or_else(|| KalmanError::BuilderIncomplete("dt".to_string()))?;
 
         // Call the new initialize method
-        ExtendedKalmanFilter::initialize(
+        let mut filter = ExtendedKalmanFilter::initialize(
             self.system,
             initial_state,
             initial_covariance,
@@ -153,6 +164,8 @@ where
             dt,
             self.jacobian_strategy,
             self.control,
-        )
+        )?;
+        filter.update_options = self.update_options;
+        Ok(filter)
     }
 }

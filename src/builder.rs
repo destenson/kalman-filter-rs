@@ -3,7 +3,7 @@
 use crate::prelude::*;
 
 use crate::filter::KalmanFilter;
-use crate::types::{KalmanError, KalmanResult, KalmanScalar};
+use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
 /// Builder for constructing Kalman filters
 ///
@@ -35,6 +35,7 @@ where
     process_noise: Option<Vec<T>>,
     observation_matrix: Option<Vec<T>>,
     measurement_noise: Option<Vec<T>>,
+    update_options: UpdateOptions,
 }
 
 impl<T> KalmanFilterBuilder<T>
@@ -55,6 +56,7 @@ where
             process_noise: None,
             observation_matrix: None,
             measurement_noise: None,
+            update_options: UpdateOptions::default(),
         }
     }
 
@@ -91,6 +93,13 @@ where
     /// Set the measurement noise covariance (R) (row-major)
     pub fn measurement_noise(mut self, noise: Vec<T>) -> Self {
         self.measurement_noise = Some(noise);
+        self
+    }
+
+    /// Set the numerical safeguards that `update` uses, for example
+    /// [`UpdateOptions::fast`]. Defaults to [`UpdateOptions::new`].
+    pub fn update_options(mut self, options: UpdateOptions) -> Self {
+        self.update_options = options;
         self
     }
 
@@ -147,7 +156,7 @@ where
         }
         debug!("Measurement noise matrix validated as symmetric");
 
-        KalmanFilter::initialize(
+        let mut filter = KalmanFilter::initialize(
             self.state_dim,
             self.measurement_dim,
             initial_state,
@@ -156,7 +165,9 @@ where
             process_noise,
             observation_matrix,
             measurement_noise,
-        )
+        )?;
+        filter.update_options = self.update_options;
+        Ok(filter)
     }
 }
 
