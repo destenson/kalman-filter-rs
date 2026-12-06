@@ -115,50 +115,53 @@ fn test_cubature_kalman_filter_builder() {
 
 #[test]
 fn test_ensemble_kalman_filter_builder() {
-    let system = TestSystem;
+    // Fixed seeds keep the sample-mean checks deterministic, and several of
+    // them check that the bounds hold for more than one draw.
+    for seed in 0..10 {
+        let enkf = EnsembleKalmanFilterBuilder::new(TestSystem)
+            .initial_mean(vec![0.0, 1.0])
+            .initial_spread(vec![1.0, 1.0])
+            .ensemble_size(50)
+            .process_noise(vec![0.01, 0.0, 0.0, 0.01])
+            .measurement_noise(vec![0.1])
+            .dt(0.1)
+            .inflation_factor(1.05)
+            .seed(seed)
+            .build()
+            .unwrap();
 
-    let enkf = EnsembleKalmanFilterBuilder::new(system)
-        .initial_mean(vec![0.0, 1.0])
-        .initial_spread(vec![1.0, 1.0])
-        .ensemble_size(50)
-        .process_noise(vec![0.01, 0.0, 0.0, 0.01])
-        .measurement_noise(vec![0.1])
-        .dt(0.1)
-        .inflation_factor(1.05)
-        .build()
-        .unwrap();
+        // Verify dimensions
+        assert_eq!(enkf.mean().len(), 2);
+        assert_eq!(enkf.ensemble_size, 50);
 
-    // Verify dimensions
-    assert_eq!(enkf.mean().len(), 2);
-    assert_eq!(enkf.ensemble_size, 50);
+        // Verify ensemble mean is close to initial mean
+        let mean = enkf.mean();
+        assert!(
+            (mean[0] - 0.0).abs() < 0.5,
+            "seed {seed}: Ensemble mean[0] should be near 0.0, got {}",
+            mean[0]
+        );
+        assert!(
+            (mean[1] - 1.0).abs() < 0.5,
+            "seed {seed}: Ensemble mean[1] should be near 1.0, got {}",
+            mean[1]
+        );
 
-    // Verify ensemble mean is close to initial mean
-    let mean = enkf.mean();
-    assert!(
-        (mean[0] - 0.0).abs() < 0.5,
-        "Ensemble mean[0] should be near 0.0, got {}",
-        mean[0]
-    );
-    assert!(
-        (mean[1] - 1.0).abs() < 0.5,
-        "Ensemble mean[1] should be near 1.0, got {}",
-        mean[1]
-    );
-
-    // Verify spread is reasonable (should be around initial_spread)
-    let spread = enkf.spread();
-    assert!(spread[0] > 0.0, "Spread[0] should be positive");
-    assert!(spread[1] > 0.0, "Spread[1] should be positive");
-    assert!(
-        spread[0] < 3.0,
-        "Spread[0] shouldn't be too large, got {}",
-        spread[0]
-    );
-    assert!(
-        spread[1] < 3.0,
-        "Spread[1] shouldn't be too large, got {}",
-        spread[1]
-    );
+        // Verify spread is reasonable (should be around initial_spread)
+        let spread = enkf.spread();
+        assert!(spread[0] > 0.0, "seed {seed}: Spread[0] should be positive");
+        assert!(spread[1] > 0.0, "seed {seed}: Spread[1] should be positive");
+        assert!(
+            spread[0] < 3.0,
+            "seed {seed}: Spread[0] shouldn't be too large, got {}",
+            spread[0]
+        );
+        assert!(
+            spread[1] < 3.0,
+            "seed {seed}: Spread[1] shouldn't be too large, got {}",
+            spread[1]
+        );
+    }
 }
 
 #[test]
