@@ -520,62 +520,83 @@ fn accept_update<T: KalmanScalar>(
     Ok(())
 }
 
-/// [`linear_update`] for filters that keep their state in `Vec`s, with one
-/// heap allocation for the innovation, all scratch and the candidate
-/// estimate. The caller writes the innovation into
-/// [`innovation_mut`](Self::innovation_mut), then calls [`apply`](Self::apply).
-pub(crate) struct VecUpdate<T> {
-    buf: Vec<T>,
-    n: usize,
-    m: usize,
+/// Memory that a filter with `Vec` storage keeps between calls, so that its
+/// predict and update stop allocating once it has grown to the filter's
+/// dimensions. It holds no state: a new or cloned filter starts with an empty
+/// one.
+pub(crate) struct Workspace<T> {
+    scratch: Vec<T>,
+    x: Vec<T>,
+    p: Vec<T>,
 }
 
-impl<T: KalmanScalar> VecUpdate<T> {
-    /// Space for an update with state dimension `n` and measurement
-    /// dimension `m`.
-    pub(crate) fn new(n: usize, m: usize) -> Self {
-        let (mn, mm, nn) = (m * n, m * m, n * n);
+impl<T> Default for Workspace<T> {
+    fn default() -> Self {
         Self {
-            buf: vec![T::zero(); 3 * mn + mm + 2 * nn + n + m],
-            n,
-            m,
+            scratch: Vec::new(),
+            x: Vec::new(),
+            p: Vec::new(),
         }
     }
+}
 
-    /// The innovation `y` (`m`), to be filled in before [`apply`](Self::apply).
-    pub(crate) fn innovation_mut(&mut self) -> &mut [T] {
-        let len = self.buf.len();
-        &mut self.buf[len - self.m..]
+impl<T> Clone for Workspace<T> {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl<T> core::fmt::Debug for Workspace<T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Workspace")
+    }
+}
+
+/// The buffers of one [`linear_update`] taken from a [`Workspace`]: the
+/// innovation `y` (`m`), to be filled in first, the scratch, and the
+/// candidate state (`n`) and covariance (`n x n`).
+pub(crate) struct UpdateBuffers<'a, T> {
+    pub y: &'a mut [T],
+    pub scratch: UpdateScratch<'a, T>,
+    pub new_x: &'a mut [T],
+    pub new_p: &'a mut [T],
+}
+
+impl<T: KalmanScalar> Workspace<T> {
+    /// `len` entries of scratch, and the candidate state (`n`) and
+    /// covariance (`n x n`). Contents are left from earlier calls.
+    fn take(&mut self, len: usize, n: usize) -> (&mut [T], &mut [T], &mut [T]) {
+        if self.scratch.len() < len {
+            self.scratch.resize(len, T::zero());
+        }
+        if self.x.len() != n {
+            self.x.resize(n, T::zero());
+        }
+        if self.p.len() != n * n {
+            self.p.resize(n * n, T::zero());
+        }
+        (&mut self.scratch[..len], &mut self.x, &mut self.p)
     }
 
-    /// Run [`linear_update`] with the innovation written so far. On success
-    /// the result is copied into `x` and `p`; on failure they are untouched.
-    pub(crate) fn apply(
-        mut self,
-        x: &mut Vec<T>,
-        p: &mut Vec<T>,
-        h: &[T],
-        r: &[T],
-        opts: UpdateOptions,
-    ) -> Result<(), UpdateFailure> {
-        let (n, m) = (self.n, self.m);
+    /// Scratch for [`propagate_covariance`] (`n x n`), and the candidate state
+    /// and covariance.
+    pub(crate) fn predict_buffers(&mut self, n: usize) -> (&mut [T], &mut [T], &mut [T]) {
+        self.take(n * n, n)
+    }
+
+    /// The buffers for a [`linear_update`] with state dimension `n` and
+    /// measurement dimension `m`.
+    pub(crate) fn update_buffers(&mut self, n: usize, m: usize) -> UpdateBuffers<'_, T> {
         let (mn, mm, nn) = (m * n, m * m, n * n);
-        let (hp, rest) = self.buf.split_at_mut(mn);
+        let (scratch, new_x, new_p) = self.take(3 * mn + mm + nn + m, n);
+        let (hp, rest) = scratch.split_at_mut(mn);
         let (s, rest) = rest.split_at_mut(mm);
         let (aph, rest) = rest.split_at_mut(mn);
         let (ap, rest) = rest.split_at_mut(nn);
-        let (rkt, rest) = rest.split_at_mut(mn);
-        let (new_p, rest) = rest.split_at_mut(nn);
-        let (new_x, y) = rest.split_at_mut(n);
-        linear_update(
-            x,
-            p,
-            h,
-            r,
+        let (rkt, y) = rest.split_at_mut(mn);
+        UpdateBuffers {
             y,
-            n,
-            m,
-            UpdateScratch {
+            scratch: UpdateScratch {
                 hp,
                 s,
                 aph,
@@ -584,20 +605,19 @@ impl<T: KalmanScalar> VecUpdate<T> {
             },
             new_x,
             new_p,
-            opts,
-        )?;
-        store(x, new_x);
-        store(p, new_p);
-        Ok(())
+        }
     }
-}
 
-/// Overwrite `dst` with `src`, reusing its allocation when the lengths match.
-pub(crate) fn store<T: Copy>(dst: &mut Vec<T>, src: &[T]) {
-    if dst.len() == src.len() {
-        dst.copy_from_slice(src);
-    } else {
-        *dst = src.to_vec();
+    /// Make the candidate state and covariance the filter's `x` and `p`, by
+    /// swapping storage rather than copying.
+    pub(crate) fn commit(&mut self, x: &mut Vec<T>, p: &mut Vec<T>) {
+        core::mem::swap(x, &mut self.x);
+        core::mem::swap(p, &mut self.p);
+    }
+
+    /// [`commit`](Self::commit) for the covariance alone.
+    pub(crate) fn commit_covariance(&mut self, p: &mut Vec<T>) {
+        core::mem::swap(p, &mut self.p);
     }
 }
 

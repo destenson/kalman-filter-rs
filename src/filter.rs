@@ -5,7 +5,7 @@ use crate::prelude::*;
 
 use crate::kernels::{
     innovation, linear_update, linear_update_inline, mat_vec, propagate_covariance,
-    propagate_covariance_inline, store, UpdateScratch, VecUpdate,
+    propagate_covariance_inline, UpdateBuffers, UpdateScratch, Workspace,
 };
 use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
 use crate::logging::{
@@ -63,6 +63,8 @@ where
     /// [`UpdateOptions::new`] (Joseph form and PSD check); set it to
     /// [`UpdateOptions::fast`] to skip both.
     pub update_options: UpdateOptions,
+    /// Scratch memory kept between calls.
+    workspace: Workspace<T>,
 }
 
 impl<T> KalmanFilter<T>
@@ -84,6 +86,7 @@ where
             H: vec![T::zero(); m * n],
             R: vec![T::zero(); m * m],
             update_options: UpdateOptions::default(),
+            workspace: Workspace::default(),
         }
     }
 
@@ -209,6 +212,7 @@ where
             H: observation_matrix,
             R: measurement_noise,
             update_options: UpdateOptions::default(),
+            workspace: Workspace::default(),
         })
     }
 
@@ -226,10 +230,7 @@ where
         }
 
         // x = F * x, and P = F * P * F^T + Q, exactly symmetric.
-        // One allocation for the scratch and the candidate estimate.
-        let mut buf = vec![T::zero(); n + 2 * n * n];
-        let (new_x, rest) = buf.split_at_mut(n);
-        let (fp, new_p) = rest.split_at_mut(n * n);
+        let (fp, new_x, new_p) = self.workspace.predict_buffers(n);
         mat_vec(&self.F, &self.x, n, new_x);
         propagate_covariance(&self.F, &self.P, &self.Q, n, fp, new_p);
 
@@ -242,8 +243,7 @@ where
             return;
         }
 
-        store(&mut self.x, new_x);
-        store(&mut self.P, new_p);
+        self.workspace.commit(&mut self.x, &mut self.P);
 
         debug!("Predict complete: state_norm={:.6}", state_norm(&self.x));
 
@@ -305,9 +305,13 @@ where
             ));
         }
 
-        // Innovation: y = z - H * x, in the update's one allocation.
-        let mut update = VecUpdate::new(n, m);
-        let y = update.innovation_mut();
+        // Innovation: y = z - H * x
+        let UpdateBuffers {
+            y,
+            scratch,
+            new_x,
+            new_p,
+        } = self.workspace.update_buffers(n, m);
         innovation(measurement, &self.H, &self.x, n, y);
 
         debug!("Innovation: {}", format_innovation(y));
@@ -324,12 +328,14 @@ where
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the other filters.
-        update
-            .apply(&mut self.x, &mut self.P, &self.H, &self.R, options)
-            .map_err(|f| {
-                f.record("kf");
-                f.into_error()
-            })?;
+        linear_update(
+            &self.x, &self.P, &self.H, &self.R, y, n, m, scratch, new_x, new_p, options,
+        )
+        .map_err(|f| {
+            f.record("kf");
+            f.into_error()
+        })?;
+        self.workspace.commit(&mut self.x, &mut self.P);
 
         debug!("Update complete: state_norm={:.6}", state_norm(&self.x));
 

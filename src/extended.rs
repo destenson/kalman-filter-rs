@@ -59,7 +59,7 @@
 
 use crate::prelude::*;
 
-use crate::kernels::{propagate_covariance, VecUpdate};
+use crate::kernels::{linear_update, propagate_covariance, UpdateBuffers, Workspace};
 use crate::linalg::all_finite;
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
@@ -99,6 +99,8 @@ where
     /// [`UpdateOptions::new`] (Joseph form and PSD check); set it to
     /// [`UpdateOptions::fast`] to skip both.
     pub update_options: UpdateOptions,
+    /// Scratch memory kept between calls.
+    workspace: Workspace<T>,
 }
 
 impl<T, S> ExtendedKalmanFilter<T, S>
@@ -191,6 +193,7 @@ where
             control,
             dt,
             update_options: UpdateOptions::default(),
+            workspace: Workspace::default(),
         })
     }
 
@@ -271,13 +274,12 @@ where
         }
 
         // P = F * P * F^T + Q, exactly symmetric (shared with the linear filter)
-        let mut fp = vec![T::zero(); n * n];
-        let mut new_p = vec![T::zero(); n * n];
-        propagate_covariance(&F, &self.P, &self.Q, n, &mut fp, &mut new_p);
+        let (fp, _, new_p) = self.workspace.predict_buffers(n);
+        propagate_covariance(&F, &self.P, &self.Q, n, fp, new_p);
 
         // Never commit a non-finite estimate. `predict` cannot return an
         // error in 1.x, so the step is skipped and an error is logged.
-        if !all_finite(&new_x) || !all_finite(&new_p) {
+        if !all_finite(&new_x) || !all_finite(new_p) {
             error!(
                 "EKF predict produced a non-finite state or covariance; the step was not applied"
             );
@@ -292,7 +294,7 @@ where
             .fold(T::zero(), |a, b| a + b);
 
         self.x = new_x;
-        self.P = new_p;
+        self.workspace.commit_covariance(&mut self.P);
 
         debug!(
             "EKF predict complete: state_norm={:.6}",
@@ -350,15 +352,6 @@ where
         // Predicted measurement from nonlinear function
         let h_x = self.system.measurement(&self.x);
 
-        // Innovation: y = z - h(x)
-        let mut update = VecUpdate::new(n, m);
-        let y = update.innovation_mut();
-        for i in 0..m {
-            y[i] = measurement[i] - h_x[i];
-        }
-
-        debug!("EKF innovation: {}", format_innovation(y));
-
         // Get measurement Jacobian at predicted state
         let H = match self.jacobian_strategy {
             JacobianStrategy::Analytical => self.system.measurement_jacobian(&self.x),
@@ -368,11 +361,26 @@ where
             _ => self.system.measurement_jacobian(&self.x),
         };
 
+        // Innovation: y = z - h(x)
+        let UpdateBuffers {
+            y,
+            scratch,
+            new_x,
+            new_p,
+        } = self.workspace.update_buffers(n, m);
+        for i in 0..m {
+            y[i] = measurement[i] - h_x[i];
+        }
+
+        debug!("EKF innovation: {}", format_innovation(y));
+
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the linear filter.
-        update
-            .apply(&mut self.x, &mut self.P, &H, &self.R, options)
-            .map_err(|f| f.into_error())?;
+        linear_update(
+            &self.x, &self.P, &H, &self.R, y, n, m, scratch, new_x, new_p, options,
+        )
+        .map_err(|f| f.into_error())?;
+        self.workspace.commit(&mut self.x, &mut self.P);
 
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));
 

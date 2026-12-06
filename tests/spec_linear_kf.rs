@@ -1063,7 +1063,6 @@ fn covariance_stays_symmetric_psd_well_conditioned() {
 // ===========================================================================
 
 #[test]
-#[ignore = "not yet supported: 1.x allocates on every predict/update"]
 fn spec_change_no_heap_allocation_in_steady_state() {
     let o = rich_model();
     let mut kf64 =

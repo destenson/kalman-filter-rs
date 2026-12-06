@@ -4,13 +4,15 @@ Status: implemented
 
 ## Problem
 
-The shared kernels in [src/kernels.rs](../../../src/kernels.rs) and [src/linalg.rs](../../../src/linalg.rs) did work that the result does not need. The Joseph-form update formed `A = I - K H` and ran two `n x n x n` products on it, although `K (H P)` from the gain step already gives `A P`. Each `Vec` filter update allocated the innovation separately from the update's scratch. `spd_inverse` ran the forward triangular solve over every column of the identity, although row `k` of the intermediate result is zero beyond column `k`.
+The shared kernels in [src/kernels.rs](../../../src/kernels.rs) and [src/linalg.rs](../../../src/linalg.rs) did work that the result does not need. The Joseph-form update formed `A = I - K H` and ran two `n x n x n` products on it, although `K (H P)` from the gain step already gives `A P`. The `Vec` filters allocated their scratch on every predict and update. The information filter inverted `R` and formed `Hᵀ R⁻¹ H` on every update, although both depend only on `H` and `R`. `spd_inverse` ran the forward triangular solve over every column of the identity, although row `k` of the intermediate result is zero beyond column `k`.
 
 ## Decision
 
 The Joseph form is evaluated without forming `A`: `A P = P - K (H P)`, then `(A P) Aᵀ = A P - (A P Hᵀ) Kᵀ`, plus `K (R Kᵀ)`, upper triangle then mirrored. The formula is unchanged; only the association differs, so results move in the last bits. The products drop from about `2n³ + n²m` to about `3n²m + m²n` flops, and the `n x n` scratch for `A` becomes an `n x m` one (`UpdateScratch::aph`).
 
-`VecUpdate` makes one allocation that holds the innovation, the scratch and the candidate estimate. `KalmanFilter` and `ExtendedKalmanFilter` write the innovation into it and then apply the update.
+`KalmanFilter` and `ExtendedKalmanFilter` keep a private `Workspace` ([src/kernels.rs](../../../src/kernels.rs)) that holds the scratch, the innovation and the candidate estimate between calls, so they stop allocating once it has grown to the filter's size. A successful step swaps the candidate storage with `x` and `P` instead of copying it. The workspace holds no state: a clone starts with an empty one.
+
+`InformationFilter` keeps `Hᵀ R⁻¹` and `Hᵀ R⁻¹ H` in a private cache with copies of the `H` and `R` they came from. Each update compares the public `H` and `R` with those copies, which costs `mn + m²` comparisons, and recomputes only on a difference, so editing either field can never leave the cache stale and no setters are needed. Equal values with the same sign of zero give exactly the values a recomputation would.
 
 `spd_inverse` restricts each forward-solve row operation to the columns that can be non-zero, then runs the ordinary backward solve. Every skipped term subtracts a product with an exact `+0` from an entry that is still its initial value, so the result is bit-for-bit the same as the full solve; `spd_inverse_matches_the_full_cholesky_solve_bit_for_bit` pins that.
 
@@ -20,6 +22,10 @@ Measured on a 4-core x86_64 VM, release build, `m = n/2`: the checked update is 
 
 ## Alternatives considered
 
+Making `H` and `R` private behind getters and a setter that refreshes the cache would avoid the comparison, but breaks every caller that reads or writes the fields; the comparison is far cheaper than the work it saves.
+
+Allocating the scratch on each call, as before, keeps the structs constructible with struct literals, but costs a fixed 40 to 100 ns per cycle and rules out allocation-free steady-state operation.
+
 Rewriting the loops into forms that vectorise while keeping the strict left-to-right summation order (a column Cholesky vectorised across rows, and `(F P) Fᵀ` as row updates against a transposed `F`) gave identical bits but ran 10-60% slower on the baseline x86_64 target, so it was dropped.
 
 Dot products with several independent accumulators were 10-25% faster on the loop paths and in Cholesky, but they change rounding everywhere, including borderline PSD verdicts, and were declined.
@@ -28,4 +34,4 @@ Restricting the backward solve of `spd_inverse` to the upper triangle needs entr
 
 ## Consequences
 
-The checked update's covariance differs from the previous release in the last bits; every test, including the ill-conditioned PSD tests, holds unchanged. The fast update and the linear predict are untouched. Small-dimension cost is unchanged, so fixed overhead (allocation per call, the PSD check) now dominates at `n <= 8`.
+The checked update's covariance differs from the previous release in the last bits; every test, including the ill-conditioned PSD tests, holds unchanged. The fast update and the linear predict are untouched. The private fields mean `KalmanFilter`, `ExtendedKalmanFilter` and `InformationFilter` can no longer be built with struct literals; the changelog lists this. The workspace keeps about `3mn + m² + 2n²` entries alive between calls, which each call used to allocate and free, and the information filter's cache about `2mn + m² + n²`. `spec_change_no_heap_allocation_in_steady_state` pins the allocation-free cycle.

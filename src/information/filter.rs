@@ -180,6 +180,80 @@ pub struct InformationFilter<T: KalmanScalar> {
     pub H: Vec<T>,
     /// Measurement noise covariance R (m x m)
     pub R: Vec<T>,
+    /// Values of the update that depend only on H and R, kept between calls.
+    workspace: MeasurementCache<T>,
+}
+
+/// `Hᵀ R⁻¹` and `Hᵀ R⁻¹ H` for the `H` and `R` they were computed from, so an
+/// update recomputes them only after `H` or `R` changes.
+struct MeasurementCache<T> {
+    h: Vec<T>,
+    r: Vec<T>,
+    ht_r_inv: Vec<T>,
+    delta_Y: Vec<T>,
+    delta_y: Vec<T>,
+}
+
+impl<T> Default for MeasurementCache<T> {
+    fn default() -> Self {
+        Self {
+            h: Vec::new(),
+            r: Vec::new(),
+            ht_r_inv: Vec::new(),
+            delta_Y: Vec::new(),
+            delta_y: Vec::new(),
+        }
+    }
+}
+
+/// `true` when `a` and `b` hold the same values, with the same sign of zero,
+/// so values computed from one are exactly those computed from the other. A
+/// NaN never matches.
+fn same_values<T: KalmanScalar>(a: &[T], b: &[T]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(&x, &y)| x == y && x.is_sign_negative() == y.is_sign_negative())
+}
+
+impl<T: KalmanScalar> MeasurementCache<T> {
+    /// Make the cache hold `Hᵀ R⁻¹` and `Hᵀ R⁻¹ H` for `h` (`m x n`) and `r`
+    /// (`m x m`), recomputing them only when `h` or `r` differs from the
+    /// values they were computed from. Fails, leaving the cache invalid for
+    /// these `h` and `r`, when `r` is not invertible.
+    fn refresh(&mut self, h: &[T], r: &[T], n: usize, m: usize) -> KalmanResult<()> {
+        if same_values(h, &self.h) && same_values(r, &self.r) {
+            return Ok(());
+        }
+
+        let R_inv = spd_inverse(r, m, "measurement noise")?;
+
+        // H^T·R^-1 (n x m)
+        self.ht_r_inv.clear();
+        self.ht_r_inv.resize(n * m, T::zero());
+        for i in 0..n {
+            let out_i = &mut self.ht_r_inv[i * m..(i + 1) * m];
+            for k in 0..m {
+                axpy(out_i, h[k * n + i], &R_inv[k * m..(k + 1) * m]);
+            }
+        }
+
+        // H^T·R^-1·H (n x n)
+        self.delta_Y.clear();
+        self.delta_Y.resize(n * n, T::zero());
+        for i in 0..n {
+            let out_i = &mut self.delta_Y[i * n..(i + 1) * n];
+            for k in 0..m {
+                axpy(out_i, self.ht_r_inv[i * m + k], &h[k * n..(k + 1) * n]);
+            }
+        }
+
+        self.h.clear();
+        self.h.extend_from_slice(h);
+        self.r.clear();
+        self.r.extend_from_slice(r);
+        Ok(())
+    }
 }
 
 impl<T: KalmanScalar> InformationFilter<T> {
@@ -271,6 +345,7 @@ impl<T: KalmanScalar> InformationFilter<T> {
             Q,
             H,
             R,
+            workspace: MeasurementCache::default(),
         })
     }
 
@@ -360,38 +435,19 @@ impl<T: KalmanScalar> InformationFilter<T> {
             format_state(measurement, "measurement")
         );
 
-        // Step 1: Compute R^-1
-        let R_inv = spd_inverse(&self.R, m, "measurement noise")?;
-
-        // Step 2: Compute H^T·R^-1·H
-        // First compute H^T·R^-1
-        let mut HtR_inv = vec![T::zero(); n * m];
-        for i in 0..n {
-            let out_i = &mut HtR_inv[i * m..(i + 1) * m];
-            for k in 0..m {
-                axpy(out_i, self.H[k * n + i], &R_inv[k * m..(k + 1) * m]);
-            }
-        }
-
-        // Then compute H^T·R^-1·H
-        let mut delta_Y = vec![T::zero(); n * n];
-        for i in 0..n {
-            let out_i = &mut delta_Y[i * n..(i + 1) * n];
-            for k in 0..m {
-                axpy(out_i, HtR_inv[i * m + k], &self.H[k * n..(k + 1) * n]);
-            }
-        }
+        // Steps 1 and 2: H^T·R^-1 and H^T·R^-1·H, which depend only on H
+        // and R, so they are recomputed only after either changes.
+        self.workspace.refresh(&self.H, &self.R, n, m)?;
+        let cache = &mut self.workspace;
 
         // Step 3: Compute H^T·R^-1·z
-        let mut delta_y = vec![T::zero(); n];
-        for i in 0..n {
-            for j in 0..m {
-                delta_y[i] = delta_y[i] + HtR_inv[i * m + j] * measurement[j];
-            }
-        }
+        cache.delta_y.clear();
+        cache.delta_y.extend(
+            (0..n).map(|i| dot_from(T::zero(), &cache.ht_r_inv[i * m..(i + 1) * m], measurement)),
+        );
 
         // Step 4: Update information state
-        self.state.add_information(&delta_y, &delta_Y);
+        self.state.add_information(&cache.delta_y, &cache.delta_Y);
 
         // The posterior state is recovered only for the debug log: it costs a
         // full matrix inversion, and a singular information matrix is a valid
@@ -520,6 +576,64 @@ mod tests {
         for i in 0..4 {
             assert_relative_eq!(covariance[i], recovered_cov[i], epsilon = 1e-10f64);
         }
+    }
+
+    #[test]
+    fn update_uses_the_current_h_and_r_after_they_are_edited() {
+        let filter = |h: Vec<f64>, r: Vec<f64>| {
+            InformationFilter::initialize(
+                2,
+                2,
+                vec![1.0, 0.2, 0.2, 2.0],
+                vec![0.5, -0.3],
+                vec![1.0, 0.1, 0.0, 1.0],
+                vec![0.01, 0.0, 0.0, 0.01],
+                h,
+                r,
+            )
+            .unwrap()
+        };
+        let (h1, r1) = (vec![1.0, 0.0, 0.3, 1.0], vec![0.1, 0.02, 0.02, 0.2]);
+        let (h2, r2) = (vec![0.5, 0.2, 0.0, 2.0], vec![0.4, 0.0, 0.0, 0.05]);
+        let z = [0.7, -1.1];
+
+        // Edit H and R between updates; each update must use the new values.
+        let mut edited = filter(h1.clone(), r1.clone());
+        edited.update(&z).unwrap();
+        edited.H = h2.clone();
+        edited.update(&z).unwrap();
+        edited.R = r2.clone();
+        edited.update(&z).unwrap();
+
+        let mut fresh = filter(h1, r1);
+        fresh.update(&z).unwrap();
+        let mut fresh = InformationFilter::initialize(
+            2,
+            2,
+            fresh.state.Y.clone(),
+            fresh.state.y.clone(),
+            fresh.F.clone(),
+            fresh.Q.clone(),
+            h2.clone(),
+            fresh.R.clone(),
+        )
+        .unwrap();
+        fresh.update(&z).unwrap();
+        let mut fresh = InformationFilter::initialize(
+            2,
+            2,
+            fresh.state.Y.clone(),
+            fresh.state.y.clone(),
+            fresh.F.clone(),
+            fresh.Q.clone(),
+            h2,
+            r2,
+        )
+        .unwrap();
+        fresh.update(&z).unwrap();
+
+        assert_eq!(edited.state.Y, fresh.state.Y);
+        assert_eq!(edited.state.y, fresh.state.y);
     }
 
     #[test]
