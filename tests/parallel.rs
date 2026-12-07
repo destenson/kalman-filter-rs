@@ -8,9 +8,12 @@
 use std::time::Duration;
 
 use kalman_filters::{
-    CubatureKalmanFilterBuilder, EnsembleKalmanFilter, EnsembleKalmanFilterBuilder, KalmanError,
-    NonlinearSystem, ParallelTuning, ParticleFilter, ParticleFilterBuilder,
+    CubatureKalmanFilterBuilder, KalmanError, NonlinearSystem, ParallelTuning,
     UnscentedKalmanFilterBuilder,
+};
+#[cfg(feature = "rand")]
+use kalman_filters::{
+    EnsembleKalmanFilter, EnsembleKalmanFilterBuilder, ParticleFilter, ParticleFilterBuilder,
 };
 
 const DT: f64 = 0.1;
@@ -127,6 +130,7 @@ fn ckf_par_matches_serial() {
     }
 }
 
+#[cfg(feature = "rand")]
 /// Two ensemble filters with the same members. With zero measurement noise
 /// the update perturbs no observation, so it is deterministic.
 fn enkf_pair(
@@ -161,6 +165,7 @@ fn enkf_pair(
     (serial, par)
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn enkf_forecast_par_matches_serial() {
     for (n, size) in [(2, 10), (4, 50), (12, 200)] {
@@ -173,6 +178,7 @@ fn enkf_forecast_par_matches_serial() {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn enkf_update_par_matches_serial() {
     for (n, size) in [(2, 10), (4, 50), (12, 200)] {
@@ -188,6 +194,7 @@ fn enkf_update_par_matches_serial() {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn enkf_update_localized_par_matches_serial() {
     let (n, size) = (12, 100);
@@ -213,6 +220,7 @@ fn enkf_update_localized_par_matches_serial() {
     ));
 }
 
+#[cfg(feature = "rand")]
 /// Two particle filters with the same particles and no process noise, so
 /// that `predict` is deterministic.
 fn pf_pair(n: usize, count: usize) -> (ParticleFilter<f64>, ParticleFilter<f64>) {
@@ -235,6 +243,7 @@ fn pf_pair(n: usize, count: usize) -> (ParticleFilter<f64>, ParticleFilter<f64>)
     (serial, par)
 }
 
+#[cfg(feature = "rand")]
 fn assert_same_particles(a: &ParticleFilter<f64>, b: &ParticleFilter<f64>) {
     for (p, q) in a.particles.iter().zip(&b.particles) {
         assert_eq!(p.state, q.state);
@@ -243,6 +252,7 @@ fn assert_same_particles(a: &ParticleFilter<f64>, b: &ParticleFilter<f64>) {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn pf_par_matches_serial() {
     let n = 4;
@@ -273,6 +283,7 @@ fn pf_par_matches_serial() {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn pf_predict_par_adds_process_noise() {
     let n = 2;
@@ -309,6 +320,7 @@ fn pf_predict_par_adds_process_noise() {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn pf_par_errors_match_serial() {
     let n = 4;
@@ -345,6 +357,7 @@ fn pf_par_errors_match_serial() {
     }
 }
 
+#[cfg(feature = "rand")]
 /// Whether a `predict_par` call ran any of the motion model off the calling
 /// thread.
 fn used_other_threads(pf: &mut ParticleFilter<f64>) -> bool {
@@ -360,6 +373,7 @@ fn used_other_threads(pf: &mut ParticleFilter<f64>) -> bool {
     other.into_inner()
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn par_methods_use_the_pool_only_above_the_budget() {
     let build = |count: usize, budget: Option<Duration>| {

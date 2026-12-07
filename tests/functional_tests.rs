@@ -6,10 +6,9 @@
 use approx::assert_abs_diff_eq;
 mod common;
 use common::linear::LinearKalmanFilter as KalmanFilter;
-use kalman_filters::{
-    EnsembleKalmanFilterBuilder, ExtendedKalmanFilterBuilder, NonlinearSystem,
-    ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
-};
+#[cfg(feature = "rand")]
+use kalman_filters::{EnsembleKalmanFilterBuilder, ParticleFilterBuilder};
+use kalman_filters::{ExtendedKalmanFilterBuilder, NonlinearSystem, UnscentedKalmanFilterBuilder};
 
 // =============================================================================
 // Test Systems - Realistic models with known behavior
@@ -806,6 +805,7 @@ mod ukf_tests {
 // PARTICLE FILTER FUNCTIONAL TESTS
 // =============================================================================
 
+#[cfg(feature = "rand")]
 mod pf_tests {
     use super::*;
 
@@ -927,6 +927,7 @@ mod pf_tests {
 // ENSEMBLE KALMAN FILTER FUNCTIONAL TESTS
 // =============================================================================
 
+#[cfg(feature = "rand")]
 mod enkf_tests {
     use super::*;
 

@@ -165,6 +165,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | Feature | Description |
 |---------|-------------|
 | `std` | Standard library support (default) |
+| `rand` | The particle and ensemble filters, their builders and `FilterRng`: everything in the crate that draws random numbers (default). Without it the crate doesn't depend on `rand` or `rand_distr` |
 | `stable-update` | The default update is `UpdateOptions::checked()`, the Joseph-form covariance update with a PSD check (default). Without it the default is `UpdateOptions::fast()`; see [Update safeguards](#update-safeguards) |
 | `strict` | Per-step finiteness checks: `update` rejects a non-finite measurement, and predict and update refuse to commit a non-finite state or covariance (the step returns an error, or for a predict that cannot return one, is skipped and logged). Off by default; without it those values are committed |
 | `small-dims` | Copies of the predict and update kernels specialised to each small size: state dimension n up to 7 for `f64` and 9 for `f32`, any measurement dimension m up to n. Predict + update of `KalmanFilter` and `ExtendedKalmanFilter` is 30-55% faster at those sizes, with identical results, for about 270 KB more code for `f64` and 320 KB (Cortex-M) to 500 KB (x86_64) for `f32`, per scalar type used. Other sizes are unaffected |
@@ -172,7 +173,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
 | `prometheus-metrics` | Prometheus metrics for filter operations (see the `metrics_server` example) |
-| `chacha` | `seed_chacha(u64)` on the particle and ensemble filter builders: a seed that gives the same results across `rand` releases (see `seed(u64)`) |
+| `chacha` | `seed_chacha(u64)` on the particle and ensemble filter builders: a seed that gives the same results across `rand` releases (see `seed(u64)`). Turns on `rand` |
 | `adskalman` | Re-exports the `adskalman` crate for comparison |
 | `tracing-subscriber` | Enhanced logging for examples |
 | `parallel` | `_par` versions of the particle, ensemble, unscented and cubature filter steps that run on `rayon`'s thread pool (see [Parallel processing](#parallel-processing)) |
@@ -236,9 +237,9 @@ These need `std`, and turn it on when enabled:
 
 The `opencv` feature works with any `opencv` crate from 0.88.4 to 0.102, and uses the one your application already depends on. opencv 0.99 and newer need Rust 1.88; with Rust 1.87, depend on `opencv` 0.98 or older.
 
-The particle and ensemble filters (they draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
+The particle and ensemble filters (they need the `rand` feature and draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
 
-Turning off the default features without turning on `libm` still builds with the standard library, with every filter available, as in 1.0.
+Turning off the default features without turning on `libm` still builds with the standard library, with every filter available as in 1.0 except the particle and ensemble filters, which need the `rand` feature.
 
 The following features are declared for planned work but **do not change any behavior yet** in 1.0.x:
 

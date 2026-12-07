@@ -9,7 +9,7 @@ env:
   CARGO_TERM_COLOR: always
   # Every std-side feature except `opencv`, which needs a system OpenCV
   # install and is not built in CI.
-  STD_FEATURES: "parallel chacha tracing-subscriber prometheus-metrics nalgebra serde adskalman log stable-update strict small-dims"
+  STD_FEATURES: "rand parallel chacha tracing-subscriber prometheus-metrics nalgebra serde adskalman log stable-update strict small-dims"
   # Every feature that works without `std` (on top of `libm`).
   NO_STD_FEATURES: "alloc log serde nalgebra adskalman stable-update strict small-dims"
 
@@ -222,7 +222,7 @@ jobs:
         # the runner's disk.
         CARGO_INCREMENTAL: "0"
         POWERSET_CLEAN_PACKAGE: kalman_filters
-      run: .github/scripts/feature-powerset.sh "${{ matrix.base }}" "tracing-subscriber prometheus-metrics serde adskalman log stable-update" -- test
+      run: .github/scripts/feature-powerset.sh "${{ matrix.base }}" "rand tracing-subscriber prometheus-metrics serde adskalman log stable-update" -- test
 
   # On pushes to master and dev-main (merges included), run the library's
   # unit tests on the host and build for each no_std target with every

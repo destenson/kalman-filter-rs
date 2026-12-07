@@ -156,6 +156,7 @@ fn test_ukf_builder_validates_dimensions() {
     assert!(result.is_err(), "Should reject mismatched state dimension");
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_particle_filter_builder_validates_particle_count() {
     let result = ParticleFilterBuilder::new(2, 0) // Zero particles - invalid
@@ -215,6 +216,7 @@ fn test_if_update_rejects_wrong_measurement_size() {
 // Ensemble Filter Validation
 // =============================================================================
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_enkf_builder_validates_ensemble_size() {
     // Very small ensemble should still work but may have poor statistics
@@ -230,6 +232,7 @@ fn test_enkf_builder_validates_ensemble_size() {
     assert!(result.is_ok(), "Small ensemble should be accepted");
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_enkf_update_rejects_wrong_observation_size() {
     let mut enkf = EnsembleKalmanFilterBuilder::new(SimpleTestSystem)
@@ -380,6 +383,7 @@ fn test_all_filters_accept_same_problem_definition() {
     assert!(ukf_result.is_ok(), "UKF should accept valid problem");
 
     // EnKF
+    #[cfg(feature = "rand")]
     let enkf_result = EnsembleKalmanFilterBuilder::new(SimpleTestSystem)
         .initial_mean(init_state.clone())
         .initial_spread(vec![1.0, 1.0])
@@ -388,9 +392,11 @@ fn test_all_filters_accept_same_problem_definition() {
         .measurement_noise(r.clone())
         .dt(dt)
         .build();
+    #[cfg(feature = "rand")]
     assert!(enkf_result.is_ok(), "EnKF should accept valid problem");
 
     // Particle Filter
+    #[cfg(feature = "rand")]
     let pf_result = ParticleFilterBuilder::new(2, 100)
         .initial_mean(init_state.clone())
         .initial_std(vec![1.0, 1.0])
@@ -398,5 +404,6 @@ fn test_all_filters_accept_same_problem_definition() {
         .measurement_noise_std(vec![0.316]) // sqrt(0.1)
         .dt(dt)
         .build();
+    #[cfg(feature = "rand")]
     assert!(pf_result.is_ok(), "PF should accept valid problem");
 }

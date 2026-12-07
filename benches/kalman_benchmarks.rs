@@ -1,7 +1,9 @@
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
+#[cfg(feature = "rand")]
+use kalman_filters::ParticleFilterBuilder;
 use kalman_filters::{
     ExtendedKalmanFilterBuilder, InformationFilterBuilder, KalmanFilterBuilder, NonlinearSystem,
-    ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
+    UnscentedKalmanFilterBuilder,
 };
 use std::hint::black_box;
 use std::time::Duration;
@@ -146,33 +148,36 @@ fn bench_filter_variants(c: &mut Criterion) {
     });
 
     // Particle Filter
-    let mut pf = ParticleFilterBuilder::new(state_dim, 1000) // 1000 particles
-        .initial_mean(vec![0.0; state_dim])
-        .initial_std(vec![1.0; state_dim])
-        .process_noise_std(vec![0.1; state_dim])
-        .measurement_noise_std(vec![0.1; measurement_dim])
-        .dt(0.01)
-        .build()
-        .unwrap();
-
-    group.bench_function("particle_filter_1000", |b| {
-        b.iter(|| {
-            pf.predict(|state, dt| {
-                // Simple random walk
-                state.iter().map(|&x| x + 0.01 * dt).collect()
-            });
-            pf.update(black_box(&measurement), |state, measurement| {
-                // Gaussian likelihood function
-                let mut likelihood = 1.0f64;
-                for i in 0..measurement.len().min(state.len()) {
-                    let diff = state[i] - measurement[i];
-                    likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
-                }
-                likelihood
-            })
+    #[cfg(feature = "rand")]
+    {
+        let mut pf = ParticleFilterBuilder::new(state_dim, 1000) // 1000 particles
+            .initial_mean(vec![0.0; state_dim])
+            .initial_std(vec![1.0; state_dim])
+            .process_noise_std(vec![0.1; state_dim])
+            .measurement_noise_std(vec![0.1; measurement_dim])
+            .dt(0.01)
+            .build()
             .unwrap();
+
+        group.bench_function("particle_filter_1000", |b| {
+            b.iter(|| {
+                pf.predict(|state, dt| {
+                    // Simple random walk
+                    state.iter().map(|&x| x + 0.01 * dt).collect()
+                });
+                pf.update(black_box(&measurement), |state, measurement| {
+                    // Gaussian likelihood function
+                    let mut likelihood = 1.0f64;
+                    for i in 0..measurement.len().min(state.len()) {
+                        let diff = state[i] - measurement[i];
+                        likelihood *= (-0.5f64 * diff * diff / 0.01f64).exp();
+                    }
+                    likelihood
+                })
+                .unwrap();
+            });
         });
-    });
+    }
 
     group.finish();
 }
@@ -217,6 +222,7 @@ fn bench_dimension_scaling(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(feature = "rand")]
 fn bench_particle_scaling(c: &mut Criterion) {
     let mut group = c.benchmark_group("particle_filter_scaling");
 
@@ -754,11 +760,14 @@ criterion_group!(
     bench_precision_comparison
 );
 
+#[cfg(feature = "rand")]
 criterion_group!(
     scaling_tests,
     bench_dimension_scaling,
     bench_particle_scaling
 );
+#[cfg(not(feature = "rand"))]
+criterion_group!(scaling_tests, bench_dimension_scaling);
 
 criterion_group!(sparse_operations, bench_sparse_operations);
 

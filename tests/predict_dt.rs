@@ -204,7 +204,7 @@ fn par_versions_match_the_serial_ones() {
     assert_invalid(a.predict_dt_par(0.0));
 }
 
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(feature = "rand")]
 mod sampled {
     use super::*;
     use kalman_filters::{

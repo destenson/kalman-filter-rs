@@ -11,17 +11,19 @@
 //! transition as 200 sub-steps, standing in for a model that integrates an
 //! ODE, so the per-call work is large enough for threads to pay off.
 
+#[cfg(feature = "rand")]
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
-use kalman_filters::{
-    CubatureKalmanFilterBuilder, EnsembleKalmanFilterBuilder, NonlinearSystem,
-    ParticleFilterBuilder, UnscentedKalmanFilterBuilder,
-};
+use kalman_filters::{CubatureKalmanFilterBuilder, NonlinearSystem, UnscentedKalmanFilterBuilder};
+#[cfg(feature = "rand")]
+use kalman_filters::{EnsembleKalmanFilterBuilder, ParticleFilterBuilder};
 
 const DT: f64 = 0.1;
 const NS: &[usize] = &[4, 12, 32];
+#[cfg(feature = "rand")]
 const PARTICLES: &[usize] = &[100, 1_000, 10_000, 100_000];
+#[cfg(feature = "rand")]
 const MEMBERS: &[usize] = &[50, 100, 500, 2_000];
 const COSTLY_SUBSTEPS: usize = 200;
 
@@ -79,6 +81,7 @@ fn models() -> [(&'static str, usize); 2] {
     [("cheap", 1), ("costly", COSTLY_SUBSTEPS)]
 }
 
+#[cfg(feature = "rand")]
 fn particle(c: &mut Criterion) {
     let n = 4;
     for (label, sub) in models() {
@@ -119,6 +122,7 @@ fn particle(c: &mut Criterion) {
     }
 }
 
+#[cfg(feature = "rand")]
 fn ensemble(c: &mut Criterion) {
     for (label, sub) in models() {
         let mut g = c.benchmark_group(format!("enkf/{label}"));
@@ -213,11 +217,20 @@ fn sigma(c: &mut Criterion) {
     }
 }
 
+#[cfg(feature = "rand")]
 criterion_group! {
     name = benches;
     config = Criterion::default()
         .warm_up_time(std::time::Duration::from_millis(500))
         .measurement_time(std::time::Duration::from_secs(2));
     targets = particle, ensemble, sigma
+}
+#[cfg(not(feature = "rand"))]
+criterion_group! {
+    name = benches;
+    config = Criterion::default()
+        .warm_up_time(std::time::Duration::from_millis(500))
+        .measurement_time(std::time::Duration::from_secs(2));
+    targets = sigma
 }
 criterion_main!(benches);

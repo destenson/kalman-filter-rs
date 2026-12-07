@@ -3,7 +3,9 @@
 //! inflation keeps the forecast mean.
 #![allow(deprecated)]
 
-use kalman_filters::{EnsembleKalmanFilter, ExtendedKalmanFilter, NonlinearSystem, ParticleFilter};
+#[cfg(feature = "rand")]
+use kalman_filters::{EnsembleKalmanFilter, ParticleFilter};
+use kalman_filters::{ExtendedKalmanFilter, NonlinearSystem};
 
 /// A 1-D system whose transition returns NaN once `x` exceeds a threshold.
 struct Blowup;
@@ -55,6 +57,7 @@ fn ekf_predict_still_applies_a_finite_step() {
     assert!((ekf.P[0] - 1.1).abs() < 1e-12);
 }
 
+#[cfg(feature = "rand")]
 #[test]
 #[cfg_attr(
     not(feature = "strict"),
@@ -69,10 +72,12 @@ fn enkf_forecast_skips_a_non_finite_ensemble() {
     assert_eq!(enkf.ensemble, before);
 }
 
+#[cfg(feature = "rand")]
 fn particle_filter() -> ParticleFilter<f64> {
     ParticleFilter::new(1, 16, vec![0.0], vec![1.0], vec![0.1], vec![0.1], 1.0).unwrap()
 }
 
+#[cfg(feature = "rand")]
 #[test]
 #[cfg_attr(
     not(feature = "strict"),
@@ -86,6 +91,7 @@ fn particle_predict_skips_a_non_finite_state() {
     assert_eq!(after, before);
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn particle_update_rejects_a_nan_likelihood() {
     let mut pf = particle_filter();
@@ -100,6 +106,7 @@ fn particle_update_rejects_a_nan_likelihood() {
     assert!(after.iter().all(|w| w.is_finite()));
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn particle_update_with_zero_likelihood_everywhere_gives_uniform_weights() {
     let mut pf = particle_filter();
@@ -108,9 +115,11 @@ fn particle_update_with_zero_likelihood_everywhere_gives_uniform_weights() {
     assert!(pf.particles.iter().all(|p| (p.weight - w).abs() < 1e-12));
 }
 
+#[cfg(feature = "rand")]
 /// A 1-D model that translates every member by +100.
 struct Shift;
 
+#[cfg(feature = "rand")]
 impl NonlinearSystem<f64> for Shift {
     fn state_transition(&self, state: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
         vec![state[0] + 100.0]
@@ -132,6 +141,7 @@ impl NonlinearSystem<f64> for Shift {
     }
 }
 
+#[cfg(feature = "rand")]
 /// Inflation widens the spread around the forecast mean and does
 /// not move the mean.
 #[test]
@@ -147,6 +157,7 @@ fn enkf_inflation_keeps_the_forecast_mean() {
     assert!((after.spread[0] - 1.5 * before.spread[0]).abs() < 1e-9);
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn particle_update_rejects_a_negative_infinite_likelihood() {
     let mut pf = particle_filter();
@@ -160,6 +171,7 @@ fn particle_update_rejects_a_negative_infinite_likelihood() {
     assert_eq!(after, before);
 }
 
+#[cfg(feature = "rand")]
 /// Without resampling, an all-zero likelihood still leaves weights that sum
 /// to one (each 1/N), not N weights of 1.
 #[test]
@@ -176,9 +188,11 @@ fn particle_update_with_zero_likelihood_and_no_resampling_normalizes() {
         .all(|p| (p.weight - 1.0 / n).abs() < 1e-12));
 }
 
+#[cfg(feature = "rand")]
 /// A model that maps every member to the same huge but finite value.
 struct Huge;
 
+#[cfg(feature = "rand")]
 impl NonlinearSystem<f64> for Huge {
     fn state_transition(&self, _: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
         vec![1e308]
@@ -200,6 +214,7 @@ impl NonlinearSystem<f64> for Huge {
     }
 }
 
+#[cfg(feature = "rand")]
 /// Inflation's mean must not overflow for large finite members, or the
 /// whole forecast would be skipped as non-finite.
 #[test]
