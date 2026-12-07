@@ -98,6 +98,41 @@ jobs:
     - name: Build with every no_std feature together
       run: cargo build --verbose --no-default-features --features "libm $NO_STD_FEATURES" --target ${{ matrix.target }}
 
+  # Build for bare WebAssembly with `std-base` (std without `thread-rng`),
+  # alone, with each no_std feature, and with all of them together, and fail
+  # if getrandom, which needs a random source the target lacks, is in the
+  # dependency tree.
+  wasm-std-base:
+    name: std-base wasm32-unknown-unknown (${{ matrix.toolchain }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ "stable", "1.87" ]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Install toolchain
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --target wasm32-unknown-unknown
+    - name: Build with std-base alone
+      run: cargo build --verbose --no-default-features --features std-base --target wasm32-unknown-unknown
+    - name: Build with std-base and each no_std feature on its own
+      run: |
+        for f in $NO_STD_FEATURES; do
+          echo "::group::std-base,$f"
+          cargo build --verbose --no-default-features --features "std-base,$f" --target wasm32-unknown-unknown
+          echo "::endgroup::"
+        done
+    - name: Build with std-base and every no_std feature together
+      run: cargo build --verbose --no-default-features --features "std-base $NO_STD_FEATURES" --target wasm32-unknown-unknown
+    - name: Check that getrandom is not a dependency
+      run: |
+        if cargo tree --no-default-features --features "std-base $NO_STD_FEATURES" --target wasm32-unknown-unknown -e normal | grep getrandom; then
+          echo "::error::getrandom is in the std-base dependency tree for wasm32-unknown-unknown"
+          exit 1
+        fi
+
   # Fail when any file is not formatted with rustfmt.
   fmt:
     runs-on: ubuntu-latest
