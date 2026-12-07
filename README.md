@@ -189,7 +189,7 @@ With `std`, `rand` uses the operating system's random source through `getrandom`
 
 ```toml
 [dependencies]
-kalman_filters = { version = "1.1", default-features = false, features = ["std-base", "log"] }
+kalman_filters = { version = "1.1.4", default-features = false, features = ["std-base", "log"] }
 ```
 
 Without `thread-rng`, only unseeded particle and ensemble filters are missing: give their builders a `seed`, or `build()` returns `KalmanError::BuilderIncomplete("seed")`. `ParticleFilter::new` and `initialize`, and `EnsembleKalmanFilter::new` and `initialize`, which are unseeded, are not available. On targets that have an operating system, other than bare WebAssembly, unseeded filters are always available.
