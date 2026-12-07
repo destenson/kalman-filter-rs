@@ -20,6 +20,8 @@ The Joseph form is evaluated without forming `A`: `A P = P - K (H P)`, then `(A 
 
 Measured on a 4-core x86_64 VM, release build, `m = n/2`: the checked update is 13-23% faster for `n` from 12 to 32 in `f64` and `f32` (for example 13.7 µs to 10.5 µs at `n = 32`, `f64`), and up to 33% faster when `m` is much smaller than `n`. A full `KalmanFilter` predict and update cycle is 10-21% faster. `spd_inverse` gains up to 14% at `n >= 16`. At `n = 4` the differences are within the measurement noise.
 
+The Cholesky factorisation, the triangular solves and the PSD check have `_inline` versions in [src/linalg.rs](../../../src/linalg.rs), forced inline, which `linear_update_inline` calls; the plain names stay out of line for the other callers. `StaticKalmanFilter` and the `small-dims` copies therefore get those routines specialised to their constant dimensions too, which cuts the static update's instructions by about 40% and its predict + update at n = 4 from 147 to 134 ns (checked) and 83 to 74 ns (fast), with identical results. The runtime-sized `linear_update` inlines them as well, which costs about 4 KB of code and changes its speed by under 5%.
+
 ## Alternatives considered
 
 Making `H` and `R` private behind getters and a setter that refreshes the cache would avoid the comparison, but breaks every caller that reads or writes the fields; the comparison is far cheaper than the work it saves.

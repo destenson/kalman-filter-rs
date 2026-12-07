@@ -16,6 +16,7 @@ use num_traits::Float;
 pub(crate) const STRICT: bool = cfg!(feature = "strict");
 
 /// `true` when every entry is finite (no NaN or infinity).
+#[inline]
 pub(crate) fn all_finite<T: Float>(a: &[T]) -> bool {
     a.iter().all(|v| v.is_finite())
 }
@@ -26,6 +27,7 @@ pub(crate) fn rel_tol<T: KalmanScalar>(k: usize) -> T {
 }
 
 /// Copy the upper triangle onto the lower one, so the matrix is exactly symmetric.
+#[inline]
 pub(crate) fn mirror_upper<T: Copy>(a: &mut [T], n: usize) {
     for i in 0..n {
         for j in i + 1..n {
@@ -201,7 +203,8 @@ pub(crate) fn axmy<T: Float>(out: &mut [T], alpha: T, x: &[T]) {
 /// In-place Cholesky `S = L Lᵀ` of an `m x m` matrix. Only the lower triangle is
 /// read and written. Each pivot is tested against its own diagonal entry, so
 /// the verdict does not depend on the overall scale or units of `S`.
-pub(crate) fn cholesky_in_place<T: Float>(
+#[inline(always)]
+pub(crate) fn cholesky_in_place_inline<T: Float>(
     s: &mut [T],
     m: usize,
     rel_tol: T,
@@ -225,14 +228,32 @@ pub(crate) fn cholesky_in_place<T: Float>(
     Ok(())
 }
 
+/// [`cholesky_in_place_inline`], kept out of line for callers with runtime
+/// dimensions, so they share one copy.
+pub(crate) fn cholesky_in_place<T: Float>(
+    s: &mut [T],
+    m: usize,
+    rel_tol: T,
+) -> Result<(), CholeskyError> {
+    cholesky_in_place_inline(s, m, rel_tol)
+}
+
 /// Solve `L Lᵀ X = B` in place, where `l` holds the factor from
 /// [`cholesky_in_place`] (`m x m`) and `x` holds `B` (`m x n`, row-major).
-pub(crate) fn cholesky_solve_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
+#[inline(always)]
+pub(crate) fn cholesky_solve_rows_inline<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
     cholesky_forward_rows(l, x, m, n);
     cholesky_backward_rows(l, x, m, n);
 }
 
+/// [`cholesky_solve_rows_inline`], kept out of line for callers with runtime
+/// dimensions, so they share one copy.
+pub(crate) fn cholesky_solve_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
+    cholesky_solve_rows_inline(l, x, m, n)
+}
+
 /// Solve `L Y = B` in place (the first half of [`cholesky_solve_rows`]).
+#[inline(always)]
 pub(crate) fn cholesky_forward_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
     // Rows before j are already solved.
     for j in 0..m {
@@ -249,6 +270,7 @@ pub(crate) fn cholesky_forward_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n:
 }
 
 /// Solve `Lᵀ X = Y` in place (the second half of [`cholesky_solve_rows`]).
+#[inline(always)]
 pub(crate) fn cholesky_backward_rows<T: Float>(l: &[T], x: &mut [T], m: usize, n: usize) {
     // Rows after j are already solved.
     for j in (0..m).rev() {
@@ -305,7 +327,12 @@ pub(crate) fn is_psd<T: KalmanScalar>(a: &[T], n: usize) -> bool {
 /// `true` when the symmetric `p` is PSD to working precision: it factors after
 /// a diagonal shift proportional to its largest variance. `work` is scratch
 /// space of the same length as `p`; its contents are overwritten.
-pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize, work: &mut [T]) -> bool {
+#[inline(always)]
+pub(crate) fn psd_to_working_precision_inline<T: KalmanScalar>(
+    p: &[T],
+    n: usize,
+    work: &mut [T],
+) -> bool {
     let max_var = (0..n).fold(T::zero(), |acc, i| acc.max(p[i * n + i]));
     let eps = <T as Float>::epsilon();
     let shift = eps.sqrt() * eps.sqrt().sqrt() * max_var + T::min_positive_value();
@@ -313,7 +340,13 @@ pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize, work:
     for i in 0..n {
         work[i * n + i] = work[i * n + i] + shift;
     }
-    cholesky_in_place(work, n, T::zero()).is_ok()
+    cholesky_in_place_inline(work, n, T::zero()).is_ok()
+}
+
+/// [`psd_to_working_precision_inline`], kept out of line for callers with runtime
+/// dimensions, so they share one copy.
+pub(crate) fn psd_to_working_precision<T: KalmanScalar>(p: &[T], n: usize, work: &mut [T]) -> bool {
+    psd_to_working_precision_inline(p, n, work)
 }
 
 #[cfg(test)]

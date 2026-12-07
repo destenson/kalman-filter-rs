@@ -8,13 +8,15 @@
 use crate::prelude::*;
 
 use crate::linalg::{
-    all_finite, axmy, axpy, cholesky_backward_rows, cholesky_in_place, cholesky_solve_rows,
-    dot_from, gemm, gemm_min_dim, mirror_upper, psd_to_working_precision, rel_tol, CholeskyError,
-    Operand, STRICT,
+    all_finite, axmy, axpy, cholesky_backward_rows, cholesky_in_place, cholesky_in_place_inline,
+    cholesky_solve_rows, cholesky_solve_rows_inline, dot_from, gemm, gemm_min_dim, mirror_upper,
+    psd_to_working_precision, psd_to_working_precision_inline, rel_tol, CholeskyError, Operand,
+    STRICT,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
 /// `out = A x` for an `out.len() x cols` matrix `A`.
+#[inline]
 pub(crate) fn mat_vec<T: KalmanScalar>(a: &[T], x: &[T], cols: usize, out: &mut [T]) {
     for (i, o) in out.iter_mut().enumerate() {
         *o = dot_from(T::zero(), &a[i * cols..(i + 1) * cols], &x[..cols]);
@@ -22,6 +24,7 @@ pub(crate) fn mat_vec<T: KalmanScalar>(a: &[T], x: &[T], cols: usize, out: &mut 
 }
 
 /// `out = z - H x` for an `m x n` matrix `H`, where `m = z.len()`.
+#[inline]
 pub(crate) fn innovation<T: KalmanScalar>(z: &[T], h: &[T], x: &[T], n: usize, out: &mut [T]) {
     for (i, (o, &zi)) in out.iter_mut().zip(z).enumerate() {
         *o = zi - dot_from(T::zero(), &h[i * n..(i + 1) * n], &x[..n]);
@@ -496,13 +499,13 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
     // Factor S = L Lᵀ with a pivot test relative to each diagonal entry of S,
     // so singularity is detected at any scale. S is never inverted.
     trace!("Factoring innovation covariance");
-    cholesky_in_place(s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
+    cholesky_in_place_inline(s, m, rel_tol::<T>(m)).map_err(UpdateFailure::Factor)?;
 
     // Kᵀ = S⁻¹ (H P), by triangular solves (m x n), in place of H P.
     // Both covariance forms need H P after the solve overwrites it.
     rkt[..m * n].copy_from_slice(&hp[..m * n]);
     let kt = hp;
-    cholesky_solve_rows(s, kt, m, n);
+    cholesky_solve_rows_inline(s, kt, m, n);
 
     // x+ = x + K y
     new_x[..n].copy_from_slice(&x[..n]);
@@ -643,6 +646,7 @@ pub(crate) fn linear_update_inline<T: KalmanScalar>(
 
 /// Accept only a finite estimate and, when `opts.check_psd`, a covariance that
 /// is PSD to working precision. `work` (`n x n`) is scratch.
+#[inline(always)]
 fn accept_update<T: KalmanScalar>(
     new_x: &[T],
     new_p: &[T],
@@ -656,7 +660,7 @@ fn accept_update<T: KalmanScalar>(
     if STRICT && !all_finite(&new_p[..n * n]) {
         return Err(UpdateFailure::NonFiniteCovariance);
     }
-    if opts.check_psd && !psd_to_working_precision(&new_p[..n * n], n, &mut work[..n * n]) {
+    if opts.check_psd && !psd_to_working_precision_inline(&new_p[..n * n], n, &mut work[..n * n]) {
         return Err(UpdateFailure::NotPsd);
     }
     Ok(())
