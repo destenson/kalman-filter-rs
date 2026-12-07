@@ -11,7 +11,7 @@ A comprehensive Kalman filter library in Rust, providing multiple filter variant
 - **7 Filter Variants**: From basic linear to advanced non-linear and distributed filters
 - **Generic Scalar Types**: Support for both `f32` and `f64` precision
 - **Builder Pattern**: Ergonomic filter construction with dimension checks when `build()` is called
-- **Numerical Stability**: The linear `KalmanFilter` uses a Joseph-form covariance update (with the default `stable-update` feature) and a scale-aware Cholesky factorisation of the innovation covariance, rejects invalid or non-finite inputs, and never commits a non-finite estimate
+- **Numerical Stability**: The linear `KalmanFilter` uses a Joseph-form covariance update (with the default `stable-update` feature) and a scale-aware Cholesky factorisation of the innovation covariance, rejects invalid or non-finite inputs at construction, and with the `strict` feature rejects non-finite measurements and never commits a non-finite estimate
 - **Logging Support**: Built-in diagnostics via the `log` crate
 - **Optional Features**: Static matrices via `nalgebra`, Prometheus metrics, and more
 
@@ -151,7 +151,7 @@ To keep the checked default when you turn off the default features, add the feat
 kalman_filters = { version = "1.2", default-features = false, features = ["std", "stable-update"] }
 ```
 
-To choose a preset whatever the features, set it on the builder (`update_options(UpdateOptions::fast())`), on `StaticKalmanFilter` with `with_update_options(..)`, or for one call with `update_with(measurement, options)`. Cargo features are additive, so if any crate in your dependency graph turns `stable-update` on, every user of this crate in that build gets the checked default. A non-finite result is always rejected.
+To choose a preset whatever the features, set it on the builder (`update_options(UpdateOptions::fast())`), on `StaticKalmanFilter` with `with_update_options(..)`, or for one call with `update_with(measurement, options)`. Cargo features are additive, so if any crate in your dependency graph turns `stable-update` on, every user of this crate in that build gets the checked default. With the `strict` feature a non-finite measurement or result is rejected whichever preset is used.
 
 ## Optional Features
 
@@ -166,6 +166,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 |---------|-------------|
 | `std` | Standard library support (default) |
 | `stable-update` | The default update is `UpdateOptions::checked()`, the Joseph-form covariance update with a PSD check (default). Without it the default is `UpdateOptions::fast()`; see [Update safeguards](#update-safeguards) |
+| `strict` | Per-step finiteness checks: `update` rejects a non-finite measurement, and predict and update refuse to commit a non-finite state or covariance (the step returns an error, or for a predict that cannot return one, is skipped and logged). Off by default; without it those values are committed |
 | `small-dims` | Copies of the predict and update kernels specialised to each small size: state dimension n up to 7 for `f64` and 9 for `f32`, any measurement dimension m up to n. Predict + update of `KalmanFilter` and `ExtendedKalmanFilter` is 30-55% faster at those sizes, with identical results, for about 270 KB more code for `f64` and 320 KB (Cortex-M) to 500 KB (x86_64) for `f32`, per scalar type used. Other sizes are unaffected |
 | `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see [`no_std`](#no_std) below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
@@ -189,7 +190,7 @@ Leave out `stable-update` to make `UpdateOptions::fast()` the default update.
 
 Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.87 or newer, the same minimum as every other build.
 
-These features work without `std`: `stable-update`, `small-dims`, `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
+These features work without `std`: `stable-update`, `strict`, `small-dims`, `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
 
 ```toml
 [dependencies]

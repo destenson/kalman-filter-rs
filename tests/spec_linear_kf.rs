@@ -616,6 +616,10 @@ fn spec_change_rejects_non_finite_construction_inputs() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn spec_change_update_rejects_non_finite_measurement() {
     let mut kf = baseline();
     kf.predict().unwrap();
@@ -1253,6 +1257,10 @@ fn assert_finite_or_unchanged(
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn spec_change_predict_never_commits_non_finite_estimate() {
     // F x overflows: x0 = 1e200, F = 1e200 (all inputs finite and valid).
     let mut kf = LinearKalmanFilter::<f64>::try_new(
@@ -1307,6 +1315,10 @@ fn spec_change_predict_never_commits_non_finite_estimate() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn spec_change_update_never_commits_non_finite_estimate() {
     // Finite x0 and z whose difference overflows: y = z - H x = +inf
     // (src/filter.rs:266-270, :315-317; nothing is checked before committing).

@@ -25,7 +25,7 @@ docs/           the state-of-the-art review and post-mortems
 Each is pinned by a named test. A change that breaks one is a regression.
 
 - Construction rejects a non-finite input, an asymmetric or non-positive-semi-definite covariance, and a zero dimension with an error instead of repairing it: `spec_change_rejects_non_finite_construction_inputs`, `spec_change_rejects_asymmetric_initial_covariance`, `spec_change_rejects_asymmetric_or_indefinite_measurement_noise`, `spec_change_zero_dimensions_are_rejected_without_panic` in [tests/spec_linear_kf.rs](tests/spec_linear_kf.rs).
-- A predict or update never commits a non-finite estimate, and a refused update leaves the filter unchanged: `spec_change_predict_never_commits_non_finite_estimate`, `spec_change_update_never_commits_non_finite_estimate`.
+- With the `strict` feature, a predict or update never commits a non-finite estimate, and a refused update leaves the filter unchanged: `spec_change_predict_never_commits_non_finite_estimate`, `spec_change_update_never_commits_non_finite_estimate` (ignored without `strict`). A refused update always leaves the filter unchanged.
 - The covariance stays symmetric and positive semi-definite through ill-conditioned updates: `spec_change_covariance_stays_psd_ill_conditioned_f64` and its `f32` twin.
 - Nothing reachable from the public API panics on bad input: [tests/audit_inputs_and_panics.rs](tests/audit_inputs_and_panics.rs).
 - The innovation covariance is factored and solved, never inverted ([src/kernels.rs](src/kernels.rs)). With the `stable-update` feature (on by default), the Joseph-form update with a PSD check is the default; it can be turned off through `UpdateOptions` ([src/types.rs](src/types.rs)).

@@ -34,6 +34,10 @@ impl NonlinearSystem<f64> for Blowup {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn ekf_predict_skips_a_non_finite_step() {
     let mut ekf =
         ExtendedKalmanFilter::new(Blowup, vec![1.0], vec![1.0], vec![0.1], vec![0.1], 1.0).unwrap();
@@ -52,6 +56,10 @@ fn ekf_predict_still_applies_a_finite_step() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn enkf_forecast_skips_a_non_finite_ensemble() {
     let mut enkf =
         EnsembleKalmanFilter::new(Blowup, vec![10.0], vec![0.1], 8, vec![0.1], vec![0.1], 1.0)
@@ -66,6 +74,10 @@ fn particle_filter() -> ParticleFilter<f64> {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn particle_predict_skips_a_non_finite_state() {
     let mut pf = particle_filter();
     let before: Vec<Vec<f64>> = pf.particles.iter().map(|p| p.state.clone()).collect();

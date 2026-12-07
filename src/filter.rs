@@ -7,7 +7,7 @@ use crate::kernels::{
     innovation, linear_update, linear_update_inline, mat_vec, propagate_covariance,
     propagate_covariance_inline, UpdateBuffers, UpdateScratch, Workspace,
 };
-use crate::linalg::{all_finite, axmy, is_psd, mirror_upper};
+use crate::linalg::{all_finite, axmy, is_psd, mirror_upper, STRICT};
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
@@ -27,9 +27,10 @@ use nalgebra::{RealField, SMatrix, SVector};
 /// S is factored by Cholesky with a pivot test relative to its own diagonal and
 /// is never inverted. `initialize` rejects zero dimensions, non-finite values,
 /// and a P0, Q or R that is not symmetric positive semi-definite (R also needs a
-/// positive diagonal). A step that would produce a non-finite estimate is not
-/// applied: `update` returns an error, and `predict` logs it and leaves the
-/// filter unchanged.
+/// positive diagonal). With the `strict` feature, `update` also rejects a
+/// non-finite measurement, and a step that would produce a non-finite estimate
+/// is not applied: `update` returns an error, and `predict` logs it and leaves
+/// the filter unchanged.
 ///
 /// Where:
 /// - x: State vector
@@ -236,7 +237,7 @@ where
 
         // Never commit a non-finite estimate. `predict` cannot return
         // an error in 1.x, so the step is skipped and the error is logged.
-        if !all_finite(new_x) || !all_finite(new_p) {
+        if STRICT && (!all_finite(new_x) || !all_finite(new_p)) {
             error!("Predict produced a non-finite state or covariance; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("kf", "divergence");
@@ -299,7 +300,7 @@ where
         }
 
         // Reject non-finite measurements.
-        if !all_finite(measurement) {
+        if STRICT && !all_finite(measurement) {
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
             ));
@@ -515,8 +516,8 @@ where
     /// Predict step: propagate state and covariance forward.
     ///
     /// Runs the same math as [`KalmanFilter::predict`] on stack storage, with
-    /// no heap allocation. A step that would produce a non-finite estimate is
-    /// not applied and is logged.
+    /// no heap allocation. With the `strict` feature, a step that would produce
+    /// a non-finite estimate is not applied and is logged.
     pub fn predict(&mut self) {
         // Row-major views: the column-major storage of Mᵀ is M in row-major
         // order, which is the layout the shared kernels use.
@@ -538,7 +539,7 @@ where
             STATIC_GEMM_MIN_DIM,
         );
 
-        if !all_finite(new_x.as_slice()) || !all_finite(new_p.as_slice()) {
+        if STRICT && (!all_finite(new_x.as_slice()) || !all_finite(new_p.as_slice())) {
             error!("Predict produced a non-finite state or covariance; the step was not applied");
             return;
         }
@@ -552,10 +553,11 @@ where
     ///
     /// Runs the same math as [`KalmanFilter::update`] (Cholesky solve with S,
     /// and the safeguards in [`update_options`](Self::update_options)) on
-    /// stack storage, with no heap allocation. An update that would produce a
-    /// non-finite estimate, or with [`UpdateOptions::checked`] (the default
-    /// with the `stable-update` feature) a covariance that is not PSD to
-    /// working precision, returns an error and leaves the filter unchanged.
+    /// stack storage, with no heap allocation. With [`UpdateOptions::checked`]
+    /// (the default with the `stable-update` feature), an update whose
+    /// covariance is not PSD to working precision returns an error and leaves
+    /// the filter unchanged; with the `strict` feature, so does a non-finite
+    /// measurement or estimate.
     pub fn update(&mut self, measurement: &SVector<T, M>) -> KalmanResult<()> {
         self.update_with(measurement, self.update_options)
     }
@@ -568,7 +570,7 @@ where
         measurement: &SVector<T, M>,
         options: UpdateOptions,
     ) -> KalmanResult<()> {
-        if !all_finite(measurement.as_slice()) {
+        if STRICT && !all_finite(measurement.as_slice()) {
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
             ));

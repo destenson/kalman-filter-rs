@@ -22,7 +22,7 @@ alloc = ["rand_distr/alloc"]
 # no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
 # (a global allocator is required) and uses `libm` for float math:
 # `cargo build --no-default-features --features libm,stable-update`.
-# The `stable-update`, `small-dims`, `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
+# The `stable-update`, `strict`, `small-dims`, `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
 # without `std`. The particle and ensemble filters, the distributed,
 # consensus and sparse information filters, and the `parallel`, `chacha`,
 # `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`.
@@ -39,6 +39,9 @@ log = ["dep:log"]
 # The default update is `UpdateOptions::checked()` (Joseph form and a PSD
 # check) with this feature and `UpdateOptions::fast()` without it.
 stable-update = []
+# Per-step finiteness checks: an update rejects a non-finite measurement, and
+# predict and update refuse to commit a non-finite state or covariance.
+strict = []
 # Copies of the predict and update kernels with the dimensions fixed at
 # compile time, for small filters: faster, identical results, more code.
 small-dims = []

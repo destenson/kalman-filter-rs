@@ -236,8 +236,9 @@ where
     /// with such a `dt` anyway, set the `dt` field and call `predict`, which
     /// does not check it.
     ///
-    /// Like `predict`, a step that would produce a non-finite particle is
-    /// skipped and logged as an error, and this still returns `Ok`.
+    /// Like `predict`, with the `strict` feature a step that would produce a
+    /// non-finite particle is skipped and logged as an error, and this still
+    /// returns `Ok`.
     pub fn predict_dt<F>(&mut self, motion_model: F, dt: T) -> KalmanResult<()>
     where
         F: Fn(&[T], T) -> Vec<T>,
@@ -411,7 +412,7 @@ where
 
         // Never commit non-finite particles. `predict` cannot return an error
         // in 1.x, so the step is skipped and an error is logged.
-        if !new_states.iter().all(|s| all_finite(s)) {
+        if crate::linalg::STRICT && !new_states.iter().all(|s| all_finite(s)) {
             error!("Particle Filter predict produced a non-finite particle state; the step was not applied");
             #[cfg(feature = "prometheus-metrics")]
             crate::metrics::record_error("pf", "divergence");

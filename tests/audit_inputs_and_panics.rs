@@ -117,6 +117,10 @@ fn audit_small_positive_measurement_noise_is_accepted_f32_and_multichannel() {
 /// Proposed: an update that returns Ok leaves state/covariance finite;
 /// otherwise Err (e.g. FilterDivergence) with state and covariance unchanged.
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn audit_update_overflowing_innovation_is_not_silently_accepted() {
     let mut kf =
         LinearKalmanFilter::<f32>::try_new(1, 1, &[-3e38], &[1.0], &[1.0], &[0.0], &[1.0], &[1.0])

@@ -60,7 +60,7 @@
 use crate::prelude::*;
 
 use crate::kernels::{linear_update, propagate_covariance, UpdateBuffers, Workspace};
-use crate::linalg::all_finite;
+use crate::linalg::{all_finite, STRICT};
 use crate::logging::{
     format_innovation, format_matrix, format_state, log_filter_dimensions, state_norm,
 };
@@ -217,9 +217,9 @@ where
     /// with such a `dt` anyway, set the `dt` field and call `predict`, which
     /// does not check it.
     ///
-    /// Like `predict`, a step that would produce a non-finite state or
-    /// covariance is
-    /// skipped and logged as an error, and this still returns `Ok`.
+    /// Like `predict`, with the `strict` feature a step that would produce a
+    /// non-finite state or covariance is skipped and logged as an error, and
+    /// this still returns `Ok`.
     pub fn predict_dt(&mut self, dt: T) -> KalmanResult<()> {
         crate::validation::validate_dt(dt)?;
         let stored = core::mem::replace(&mut self.dt, dt);
@@ -279,7 +279,7 @@ where
 
         // Never commit a non-finite estimate. `predict` cannot return an
         // error in 1.x, so the step is skipped and an error is logged.
-        if !all_finite(&new_x) || !all_finite(new_p) {
+        if STRICT && (!all_finite(&new_x) || !all_finite(new_p)) {
             error!(
                 "EKF predict produced a non-finite state or covariance; the step was not applied"
             );
@@ -343,7 +343,7 @@ where
         }
 
         // Reject non-finite measurements, as the linear filter does.
-        if !all_finite(measurement) {
+        if STRICT && !all_finite(measurement) {
             return Err(KalmanError::FilterDivergence(
                 "measurement is not finite".to_string(),
             ));

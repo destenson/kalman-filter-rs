@@ -339,8 +339,9 @@ where
     /// with such a `dt` anyway, set the `dt` field and call `forecast`, which
     /// does not check it.
     ///
-    /// Like `forecast`, a step that would produce a non-finite ensemble is
-    /// skipped and logged as an error, and this still returns `Ok`.
+    /// Like `forecast`, with the `strict` feature a step that would produce a
+    /// non-finite ensemble is skipped and logged as an error, and this still
+    /// returns `Ok`.
     pub fn forecast_dt(&mut self, dt: T) -> KalmanResult<()> {
         crate::validation::validate_dt(dt)?;
         let stored = core::mem::replace(&mut self.dt, dt);
@@ -429,7 +430,7 @@ where
 
         // Never commit a non-finite ensemble. `forecast` cannot return an
         // error in 1.x, so the step is skipped and an error is logged.
-        if !all_finite(&new_ensemble) {
+        if crate::linalg::STRICT && !all_finite(&new_ensemble) {
             error!("EnKF forecast produced a non-finite ensemble; the step was not applied");
             return;
         }

@@ -34,7 +34,8 @@ pub use crate::error::{KalmanError, KalmanResult};
 /// features, set it explicitly on the filter or pass it to `update_with`.
 /// Because Cargo features are additive, another crate in the dependency graph
 /// that turns `stable-update` on also gives this crate the checked default.
-/// A non-finite result is always rejected.
+/// With the `strict` feature, a non-finite result is rejected whichever
+/// options are chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct UpdateOptions {

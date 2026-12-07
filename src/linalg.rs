@@ -10,6 +10,11 @@ use crate::prelude::*;
 use crate::types::KalmanScalar;
 use num_traits::Float;
 
+/// Whether the per-step finiteness checks run: rejecting a non-finite
+/// measurement, and refusing to commit a non-finite predict or update result.
+/// They run only with the `strict` feature.
+pub(crate) const STRICT: bool = cfg!(feature = "strict");
+
 /// `true` when every entry is finite (no NaN or infinity).
 pub(crate) fn all_finite<T: Float>(a: &[T]) -> bool {
     a.iter().all(|v| v.is_finite())

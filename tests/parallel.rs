@@ -338,9 +338,11 @@ fn pf_par_errors_match_serial() {
     ));
     assert_same_particles(&serial, &par);
 
-    // A non-finite prediction is not committed.
-    par.predict_par(|_, _| vec![f64::NAN; n]);
-    assert_same_particles(&serial, &par);
+    // With the strict feature, a non-finite prediction is not committed.
+    if cfg!(feature = "strict") {
+        par.predict_par(|_, _| vec![f64::NAN; n]);
+        assert_same_particles(&serial, &par);
+    }
 }
 
 /// Whether a `predict_par` call ran any of the motion model off the calling

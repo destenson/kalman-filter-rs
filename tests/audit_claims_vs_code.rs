@@ -225,6 +225,10 @@ fn all_finite(a: &[f64]) -> bool {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn audit_predict_overflow_is_not_silently_accepted() {
     // x0 = 1e200, F = 1e200: F x overflows to +inf.
     let mut kf = LinearKalmanFilter::<f64>::try_new(
@@ -252,6 +256,10 @@ fn audit_predict_overflow_is_not_silently_accepted() {
 }
 
 #[test]
+#[cfg_attr(
+    not(feature = "strict"),
+    ignore = "the finiteness checks of each step run only with the strict feature"
+)]
 fn audit_update_overflow_is_not_silently_accepted() {
     // Finite x0 and finite z whose difference overflows: y = z - Hx = +inf.
     let mut kf =

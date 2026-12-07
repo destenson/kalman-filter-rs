@@ -10,7 +10,7 @@ use crate::prelude::*;
 use crate::linalg::{
     all_finite, axmy, axpy, cholesky_backward_rows, cholesky_in_place, cholesky_solve_rows,
     dot_from, gemm, gemm_min_dim, mirror_upper, psd_to_working_precision, rel_tol, CholeskyError,
-    Operand,
+    Operand, STRICT,
 };
 use crate::types::{KalmanError, KalmanResult, KalmanScalar, UpdateOptions};
 
@@ -650,10 +650,10 @@ fn accept_update<T: KalmanScalar>(
     work: &mut [T],
     opts: UpdateOptions,
 ) -> Result<(), UpdateFailure> {
-    if !all_finite(&new_x[..n]) {
+    if STRICT && !all_finite(&new_x[..n]) {
         return Err(UpdateFailure::NonFiniteState);
     }
-    if !all_finite(&new_p[..n * n]) {
+    if STRICT && !all_finite(&new_p[..n * n]) {
         return Err(UpdateFailure::NonFiniteCovariance);
     }
     if opts.check_psd && !psd_to_working_precision(&new_p[..n * n], n, &mut work[..n * n]) {
@@ -1033,10 +1033,10 @@ pub(crate) fn sigma_update<T: KalmanScalar>(
     }
     mirror_upper(&mut new_p, n);
 
-    if !all_finite(&new_x) {
+    if STRICT && !all_finite(&new_x) {
         return Err(UpdateFailure::NonFiniteState);
     }
-    if !all_finite(&new_p) {
+    if STRICT && !all_finite(&new_p) {
         return Err(UpdateFailure::NonFiniteCovariance);
     }
     // Accept only a covariance that is PSD to working precision, as the
