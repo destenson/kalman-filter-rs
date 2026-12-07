@@ -59,11 +59,11 @@ impl fmt::Display for KalmanError {
     }
 }
 
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 impl std::error::Error for KalmanError {}
 
 // `core::error::Error` needs Rust 1.81, so only no_std builds use it.
-#[cfg(all(feature = "libm", not(feature = "std")))]
+#[cfg(all(feature = "libm", not(feature = "std-base")))]
 impl core::error::Error for KalmanError {}
 
 #[cfg(test)]

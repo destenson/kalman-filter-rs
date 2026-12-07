@@ -141,7 +141,9 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 
 | Feature | Description |
 |---------|-------------|
-| `std` | Standard library support (default) |
+| `std` | Standard library support (default). The same as `std-base` plus `thread-rng` |
+| `std-base` | Standard library support without `rand`'s OS random source, for targets that have none, such as `wasm32-unknown-unknown` (see [WebAssembly](#webassembly) below) |
+| `thread-rng` | Unseeded particle and ensemble filters, which draw from `rand::thread_rng`. Turned on by `std` |
 | `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see [`no_std`](#no_std) below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
@@ -177,9 +179,20 @@ These need `std`, and turn it on when enabled:
 | `prometheus-metrics` | `prometheus-client` needs `std`, and the metrics use `std` timers and statics |
 | `tracing-subscriber` | `tracing-subscriber` needs `std` |
 
-The particle and ensemble filters (they draw from `rand`'s thread RNG, which needs operating-system entropy) and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std`.
+The particle and ensemble filters and the distributed, consensus and sparse information filters (`HashMap` is part of their API) also need `std` or `std-base`.
 
 Turning off the default features without turning on `libm` still builds with the standard library, with every filter available, as in 1.0.
+
+### WebAssembly
+
+With `std`, `rand` uses the operating system's random source through `getrandom`, which `wasm32-unknown-unknown` doesn't have, so the build fails unless the application sets up a source for `getrandom`. `std-base` gives everything `std` does without that source:
+
+```toml
+[dependencies]
+kalman_filters = { version = "1.1", default-features = false, features = ["std-base", "log"] }
+```
+
+Without `thread-rng`, only unseeded particle and ensemble filters are missing: give their builders a `seed`, or `build()` returns `KalmanError::BuilderIncomplete("seed")`. `ParticleFilter::new` and `initialize`, and `EnsembleKalmanFilter::new` and `initialize`, which are unseeded, are not available. On targets that have an operating system, other than bare WebAssembly, unseeded filters are always available.
 
 The following features are declared for planned work but **do not change any behavior yet** in 1.0.x:
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- The `std-base` feature gives everything `std` does without `rand`'s operating-system random source (`getrandom`), so the crate builds for `wasm32-unknown-unknown` without the application setting up a random source: `default-features = false, features = ["std-base"]`. The new `thread-rng` feature holds the rest: unseeded particle and ensemble filters, which draw from `rand::thread_rng`. `std` is now `std-base` plus `thread-rng` and enables the same dependencies as before. Without `thread-rng` on a target with no operating system (or bare WebAssembly), the particle and ensemble builders need a `seed` and otherwise return `KalmanError::BuilderIncomplete("seed")`, and the unseeded `ParticleFilter::new` and `initialize` and `EnsembleKalmanFilter::new` and `initialize` are not available. On other targets unseeded filters stay available whatever the features.
+
 ## [1.1.3]
 
 A patch release that lets users seed the particle and ensemble filters, so a run can be reproduced. It adds a private field to `ParticleFilter` and `EnsembleKalmanFilter`; see **Changed behaviour**.
