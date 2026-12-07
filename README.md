@@ -166,6 +166,7 @@ kalman_filters = { version = "1.0", features = ["nalgebra"] }
 |---------|-------------|
 | `std` | Standard library support (default) |
 | `stable-update` | The default update is `UpdateOptions::checked()`, the Joseph-form covariance update with a PSD check (default). Without it the default is `UpdateOptions::fast()`; see [Update safeguards](#update-safeguards) |
+| `small-dims` | Copies of the predict and update kernels specialised to each small size: state dimension n up to 7 for `f64` and 9 for `f32`, any measurement dimension m up to n. Predict + update of `KalmanFilter` and `ExtendedKalmanFilter` is 30-55% faster at those sizes, with identical results, for about 270 KB more code for `f64` and 320 KB (Cortex-M) to 500 KB (x86_64) for `f32`, per scalar type used. Other sizes are unaffected |
 | `libm` | `no_std` builds: with `libm` on and `std` off, the crate builds on `core` + `alloc` and uses `libm` for float math (see [`no_std`](#no_std) below) |
 | `log` | Diagnostic logging through the `log` crate (default). Without it the crate doesn't depend on `log` and every log call compiles to nothing |
 | `nalgebra` | `StaticKalmanFilter` with compile-time dimensions via `nalgebra` |
@@ -188,7 +189,7 @@ Leave out `stable-update` to make `UpdateOptions::fast()` the default update.
 
 Without `std`, the linear, extended, unscented, cubature, information and extended information filters, and their builders, are available. `no_std` builds need Rust 1.87 or newer, the same minimum as every other build.
 
-These features work without `std`: `stable-update`, `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
+These features work without `std`: `stable-update`, `small-dims`, `log`, `nalgebra` (including `StaticKalmanFilter`), `serde`, `adskalman` and `alloc`. For example:
 
 ```toml
 [dependencies]

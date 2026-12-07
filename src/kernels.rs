@@ -38,6 +38,10 @@ pub(crate) fn propagate_covariance<T: KalmanScalar>(
     fp: &mut [T],
     out: &mut [T],
 ) {
+    #[cfg(feature = "small-dims")]
+    if small::propagate_covariance(f, p, q, n, fp, out) {
+        return;
+    }
     propagate_covariance_inline(f, p, q, n, fp, out, gemm_min_dim::<T>())
 }
 
@@ -99,6 +103,139 @@ pub(crate) fn propagate_covariance_inline<T: KalmanScalar>(
         }
     }
     mirror_upper(out, n);
+}
+
+/// Copies of [`propagate_covariance`] and [`linear_update`] with the state
+/// and measurement dimensions fixed at compile time, for every `m <= n` below
+/// the size where the products switch to [`gemm`]. They run the same
+/// operations in the same order as the generic code, so the results are
+/// identical; the dimensions being constants lets the compiler unroll the loops.
+#[cfg(feature = "small-dims")]
+mod small {
+    use super::{
+        linear_update_inline, propagate_covariance_inline, UpdateFailure, UpdateOptions,
+        UpdateScratch,
+    };
+    use crate::linalg::gemm_min_dim;
+    use crate::types::KalmanScalar;
+
+    #[inline(never)]
+    fn propagate<T: KalmanScalar, const N: usize>(
+        f: &[T],
+        p: &[T],
+        q: &[T],
+        fp: &mut [T],
+        out: &mut [T],
+    ) {
+        propagate_covariance_inline(
+            &f[..N * N],
+            &p[..N * N],
+            &q[..N * N],
+            N,
+            &mut fp[..N * N],
+            &mut out[..N * N],
+            gemm_min_dim::<T>(),
+        );
+    }
+
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn update<T: KalmanScalar, const N: usize, const M: usize>(
+        x: &[T],
+        p: &[T],
+        h: &[T],
+        r: &[T],
+        y: &[T],
+        ws: UpdateScratch<'_, T>,
+        new_x: &mut [T],
+        new_p: &mut [T],
+        opts: UpdateOptions,
+    ) -> Result<(), UpdateFailure> {
+        linear_update_inline(
+            &x[..N],
+            &p[..N * N],
+            &h[..M * N],
+            &r[..M * M],
+            &y[..M],
+            N,
+            M,
+            ws,
+            &mut new_x[..N],
+            &mut new_p[..N * N],
+            opts,
+            gemm_min_dim::<T>(),
+        )
+    }
+
+    /// Whether `n` is below the size where `T`'s products switch to `gemm`.
+    /// The type test is a constant, so the copies `T` can never reach are
+    /// left out of the build.
+    #[inline(always)]
+    fn covered<T: 'static>(n: usize) -> bool {
+        n < gemm_min_dim::<T>()
+    }
+
+    macro_rules! dispatch_propagate {
+        ($($n:literal)*) => {
+            /// Run the copy for `n`, if there is one; `false` when there is not.
+            pub(super) fn propagate_covariance<T: KalmanScalar>(
+                f: &[T],
+                p: &[T],
+                q: &[T],
+                n: usize,
+                fp: &mut [T],
+                out: &mut [T],
+            ) -> bool {
+                if !covered::<T>(n) {
+                    return false;
+                }
+                match n {
+                    $($n => propagate::<T, $n>(f, p, q, fp, out),)*
+                    _ => return false,
+                }
+                true
+            }
+        };
+    }
+    dispatch_propagate!(1 2 3 4 5 6 7 8 9);
+
+    macro_rules! dispatch_update {
+        ($(($n:literal, $m:literal))*) => {
+            /// Run the copy for `(n, m)`, if there is one; the scratch back
+            /// when there is not.
+            #[allow(clippy::too_many_arguments)]
+            pub(super) fn linear_update<'a, T: KalmanScalar>(
+                x: &[T],
+                p: &[T],
+                h: &[T],
+                r: &[T],
+                y: &[T],
+                n: usize,
+                m: usize,
+                ws: UpdateScratch<'a, T>,
+                new_x: &mut [T],
+                new_p: &mut [T],
+                opts: UpdateOptions,
+            ) -> Result<Result<(), UpdateFailure>, UpdateScratch<'a, T>> {
+                if !covered::<T>(n) {
+                    return Err(ws);
+                }
+                Ok(match (n, m) {
+                    $(($n, $m) => update::<T, $n, $m>(x, p, h, r, y, ws, new_x, new_p, opts),)*
+                    _ => return Err(ws),
+                })
+            }
+        };
+    }
+    dispatch_update!(
+        (1, 1)(2, 1)(2, 2)(3, 1)(3, 2)(3, 3)(4, 1)(4, 2)(4, 3)(4, 4)(5, 1)(5, 2)(5, 3)(5, 4)(5, 5)(
+            6, 1
+        )(6, 2)(6, 3)(6, 4)(6, 5)(6, 6)(7, 1)(7, 2)(7, 3)(7, 4)(7, 5)(7, 6)(7, 7)(8, 1)(
+            8, 2
+        )(8, 3)(8, 4)(8, 5)(8, 6)(8, 7)(8, 8)(9, 1)(9, 2)(9, 3)(9, 4)(9, 5)(9, 6)(9, 7)(
+            9, 8
+        )(9, 9)
+    );
 }
 
 /// Copy `a` into `l` and factor it in place as `L Lᵀ`, with a pivot test
@@ -272,6 +409,11 @@ pub(crate) fn linear_update<T: KalmanScalar>(
     new_p: &mut [T],
     opts: UpdateOptions,
 ) -> Result<(), UpdateFailure> {
+    #[cfg(feature = "small-dims")]
+    let ws = match small::linear_update(x, p, h, r, y, n, m, ws, new_x, new_p, opts) {
+        Ok(result) => return result,
+        Err(ws) => ws,
+    };
     linear_update_inline(
         x,
         p,
@@ -944,5 +1086,95 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The size-specialised copies give exactly the results of the generic
+    /// kernels, for every size they cover and both update forms.
+    #[cfg(feature = "small-dims")]
+    fn small_dims_match_generic<T: KalmanScalar>() {
+        let c = |v: f64| T::from(v).unwrap();
+        let bits = |a: &[T]| {
+            a.iter()
+                .map(|v| KalmanScalar::to_f64(v).to_bits())
+                .collect::<Vec<_>>()
+        };
+        for n in 1..=10 {
+            let f: Vec<T> = (0..n * n)
+                .map(|i| {
+                    c(((i as f64) * 0.71).cos() * 0.5 + if i % (n + 1) == 0 { 1.0 } else { 0.0 })
+                })
+                .collect();
+            let p: Vec<T> = spd(n, 1.5).into_iter().map(c).collect();
+            let q: Vec<T> = spd(n, 4.0).into_iter().map(|v| c(v * 1e-2)).collect();
+            let x: Vec<T> = (0..n).map(|i| c((i as f64 * 1.3).sin())).collect();
+
+            let (mut fp, mut want, mut got) = (
+                vec![c(0.0); n * n],
+                vec![c(0.0); n * n],
+                vec![c(0.0); n * n],
+            );
+            propagate_covariance_inline(&f, &p, &q, n, &mut fp, &mut want, gemm_min_dim::<T>());
+            propagate_covariance(&f, &p, &q, n, &mut fp, &mut got);
+            assert_eq!(bits(&got), bits(&want), "propagate, n = {n}");
+
+            for m in 1..=n + 1 {
+                let h: Vec<T> = (0..m * n)
+                    .map(|i| c(((i as f64) * 0.43 + 0.2).sin()))
+                    .collect();
+                let r: Vec<T> = spd(m, 7.0).into_iter().map(|v| c(v * 0.1)).collect();
+                let y: Vec<T> = (0..m).map(|i| c(0.3 - i as f64 * 0.1)).collect();
+                for opts in [UpdateOptions::checked(), UpdateOptions::fast()] {
+                    let run = |specialised: bool| {
+                        let (mn, mm, nn) = (m * n, m * m, n * n);
+                        let mut buf = vec![c(0.0); 3 * mn + mm + nn];
+                        let (hp, rest) = buf.split_at_mut(mn);
+                        let (s, rest) = rest.split_at_mut(mm);
+                        let (aph, rest) = rest.split_at_mut(mn);
+                        let (ap, rkt) = rest.split_at_mut(nn);
+                        let ws = UpdateScratch {
+                            hp,
+                            s,
+                            aph,
+                            ap,
+                            rkt,
+                        };
+                        let (mut nx, mut np) = (vec![c(0.0); n], vec![c(0.0); n * n]);
+                        let ok = if specialised {
+                            linear_update(&x, &p, &h, &r, &y, n, m, ws, &mut nx, &mut np, opts)
+                        } else {
+                            linear_update_inline(
+                                &x,
+                                &p,
+                                &h,
+                                &r,
+                                &y,
+                                n,
+                                m,
+                                ws,
+                                &mut nx,
+                                &mut np,
+                                opts,
+                                gemm_min_dim::<T>(),
+                            )
+                        }
+                        .is_ok();
+                        (ok, bits(&nx), bits(&np))
+                    };
+                    assert_eq!(run(true), run(false), "update, n = {n}, m = {m}, {opts:?}");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "small-dims")]
+    #[test]
+    fn small_dims_match_generic_f64() {
+        small_dims_match_generic::<f64>();
+    }
+
+    #[cfg(feature = "small-dims")]
+    #[test]
+    fn small_dims_match_generic_f32() {
+        small_dims_match_generic::<f32>();
     }
 }
