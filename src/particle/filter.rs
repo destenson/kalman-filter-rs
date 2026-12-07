@@ -73,6 +73,13 @@ where
     T: KalmanScalar,
 {
     /// Create a new Particle Filter
+    ///
+    /// Draws from `rand::thread_rng`, so on targets without an OS random
+    /// source it needs the `thread-rng` feature.
+    #[cfg(any(
+        feature = "thread-rng",
+        not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown")))
+    ))]
     #[deprecated(since = "1.0.0-alpha0", note = "Use ParticleFilterBuilder instead")]
     pub fn new(
         state_dim: usize,
@@ -95,6 +102,13 @@ where
     }
 
     /// Initialize a new Particle Filter (internal method)
+    ///
+    /// Draws from `rand::thread_rng`, so on targets without an OS random
+    /// source it needs the `thread-rng` feature.
+    #[cfg(any(
+        feature = "thread-rng",
+        not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown")))
+    ))]
     pub fn initialize(
         state_dim: usize,
         num_particles: usize,

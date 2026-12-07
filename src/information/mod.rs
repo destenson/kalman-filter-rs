@@ -23,24 +23,24 @@
 
 use crate::prelude::*;
 
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub mod consensus;
 pub mod conversion;
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub mod distributed;
 pub mod extended;
 pub mod filter;
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub mod sparse;
 
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub use consensus::{AverageConsensus, ConsensusAlgorithm, WeightedConsensus};
 pub use conversion::{information_to_kalman, kalman_to_information};
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub use distributed::{DistributedInformationFilter, NodeState};
 pub use extended::ExtendedInformationFilter;
 pub use filter::{InformationFilter, InformationState};
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(not(all(feature = "libm", not(feature = "std-base"))))]
 pub use sparse::SparseInformationFilter;
 
 use crate::types::{KalmanResult, KalmanScalar};

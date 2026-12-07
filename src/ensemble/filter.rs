@@ -111,6 +111,13 @@ where
     S: NonlinearSystem<T>,
 {
     /// Create a new Ensemble Kalman Filter
+    ///
+    /// Draws from `rand::thread_rng`, so on targets without an OS random
+    /// source it needs the `thread-rng` feature.
+    #[cfg(any(
+        feature = "thread-rng",
+        not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown")))
+    ))]
     #[deprecated(
         since = "1.0.0-alpha0",
         note = "Use EnsembleKalmanFilterBuilder instead"
@@ -139,6 +146,13 @@ where
     }
 
     /// Initialize a new Ensemble Kalman Filter (internal method)
+    ///
+    /// Draws from `rand::thread_rng`, so on targets without an OS random
+    /// source it needs the `thread-rng` feature.
+    #[cfg(any(
+        feature = "thread-rng",
+        not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown")))
+    ))]
     #[allow(clippy::too_many_arguments)]
     pub fn initialize(
         system: S,

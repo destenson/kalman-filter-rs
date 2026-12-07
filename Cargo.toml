@@ -17,15 +17,26 @@ exclude = ["/.github/", "/.cargo/", "/tarpaulin-report.html", "/TODO.md"]
 
 [features]
 default = ["std", "log"]
-std = ["alloc", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std", "nalgebra?/std", "serde?/std"]
+std = ["std-base", "thread-rng"]
+# `std` without `thread-rng`: everything `std` gives except unseeded particle
+# and ensemble filters, and without rand's OS random source (getrandom). For
+# targets with no OS random source, such as `wasm32-unknown-unknown`:
+# `default-features = false, features = ["std-base"]`. Particle and ensemble
+# filters must then be built with a builder's `seed`.
+std-base = ["alloc", "num-traits/std", "approx/std", "rand/std_rng", "adskalman?/std", "nalgebra?/std", "serde?/std"]
+# Unseeded particle and ensemble filters, which draw from `rand::thread_rng`.
+# On targets with an OS (other than bare WebAssembly) they are always
+# available, because rand's `std` is on there anyway.
+thread-rng = ["std-base", "rand/std", "rand_distr/std"]
 alloc = ["rand_distr/alloc"]
-# no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
-# (a global allocator is required) and uses `libm` for float math:
-# `cargo build --no-default-features --features libm`.
+# no_std: with `libm` on and `std` and `std-base` off the crate builds on
+# `core` + `alloc` (a global allocator is required) and uses `libm` for
+# float math: `cargo build --no-default-features --features libm`.
 # The `log`, `nalgebra`, `serde`, `adskalman`, `alloc` and `legacy` features
 # work without `std`. The particle and ensemble filters, the distributed,
-# consensus and sparse information filters, and the `parallel`, `opencv`,
-# `prometheus-metrics` and `tracing-subscriber` features need `std`.
+# consensus and sparse information filters need `std` or `std-base`, and
+# the `parallel`, `opencv`, `prometheus-metrics` and `tracing-subscriber`
+# features need `std`.
 libm = ["num-traits/libm", "nalgebra?/libm"]
 nalgebra = ["dep:nalgebra"]
 opencv = ["dep:opencv", "std"]

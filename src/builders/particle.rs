@@ -103,6 +103,11 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
     /// `resample`. Without a seed, every draw comes from `rand::thread_rng`.
     /// `StdRng`'s algorithm may change in a future `rand` release, which
     /// would change a seed's results.
+    ///
+    /// On targets without an OS random source, such as
+    /// `wasm32-unknown-unknown`, `thread_rng` needs the `thread-rng`
+    /// feature. Without it a seed is required, and `build` returns
+    /// `KalmanError::BuilderIncomplete("seed")` when there is none.
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = Some(seed);
         self
@@ -145,7 +150,7 @@ impl<T: KalmanScalar> ParticleFilterBuilder<T> {
             process_noise_std,
             measurement_noise_std,
             dt,
-            FilterRng::from_seed(self.seed),
+            FilterRng::from_seed(self.seed)?,
         )?;
 
         // Set optional parameters
