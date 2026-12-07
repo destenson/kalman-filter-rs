@@ -16,21 +16,25 @@ exclude = ["/.github/", "/.cargo/", "/tarpaulin-report.html", "/TODO.md"]
 
 
 [features]
-default = ["std", "log", "stable-update"]
-std = ["alloc", "matrixmultiply/std", "num-traits/std", "approx/std", "rand/std", "rand/std_rng", "rand_distr/std", "adskalman?/std", "nalgebra?/std", "serde?/std"]
-alloc = ["rand_distr/alloc"]
+default = ["std", "log", "stable-update", "rand"]
+std = ["alloc", "matrixmultiply/std", "num-traits/std", "approx/std", "rand?/std", "rand?/std_rng", "rand_distr?/std", "adskalman?/std", "nalgebra?/std", "serde?/std"]
+alloc = ["rand_distr?/alloc"]
+# The particle and ensemble filters, their builders and the `rng` module,
+# which are everything in the crate that draws random numbers. Without it the
+# crate does not depend on rand or rand_distr.
+rand = ["dep:rand", "dep:rand_distr"]
 # no_std: with `libm` on and `std` off the crate builds on `core` + `alloc`
 # (a global allocator is required) and uses `libm` for float math:
 # `cargo build --no-default-features --features libm,stable-update`.
 # The `stable-update`, `strict`, `small-dims`, `log`, `nalgebra`, `serde`, `adskalman` and `alloc` features work
-# without `std`. The particle and ensemble filters, the distributed,
+# without `std`. The particle and ensemble filters (which also need `rand`), the distributed,
 # consensus and sparse information filters, and the `parallel`, `chacha`,
 # `opencv`, `prometheus-metrics` and `tracing-subscriber` features need `std`.
 libm = ["num-traits/libm", "nalgebra?/libm"]
 nalgebra = ["dep:nalgebra"]
 opencv = ["dep:opencv", "std"]
 parallel = ["rayon", "std"]
-chacha = ["dep:rand_chacha", "std"]
+chacha = ["dep:rand_chacha", "rand", "std"]
 serde = ["dep:serde", "serde/derive"]
 adskalman = ["dep:adskalman"]
 tracing-subscriber = ["dep:tracing-subscriber", "std"]
@@ -51,8 +55,8 @@ small-dims = []
 approx = { version = "0.5", default-features = false }
 num-traits = { version = "0.2", default-features = false }
 matrixmultiply = { version = "0.3.9", default-features = false }
-rand = { version = "0.8", default-features = false }
-rand_distr = { version = "0.4", default-features = false }
+rand = { version = "0.8", optional = true, default-features = false }
+rand_distr = { version = "0.4", optional = true, default-features = false }
 nalgebra = { version = "0.34.1", optional = true, default-features = false, features = ["macros", "alloc"] }
 # A range rather than one version, so an application that already depends on
 # opencv shares its copy (and its `Mat` type) with this crate. 0.88.4 is the
@@ -76,13 +80,17 @@ prometheus-client = { version = "0.24.0", optional = true }
 [target.'cfg(not(any(target_os = "none", all(target_family = "wasm", target_os = "unknown"))))'.dependencies]
 approx = { version = "0.5", features = ["std"] }
 num-traits = { version = "0.2", features = ["std"] }
-rand = { version = "0.8", features = ["std", "std_rng"] }
+rand = { version = "0.8", optional = true, features = ["std", "std_rng"] }
 nalgebra = { version = "0.34.1", optional = true, features = ["std"] }
 serde = { version = "1.0", optional = true, features = ["std"] }
 adskalman = { version = "0.17.0", optional = true, features = ["std"] }
 
 
 [dev-dependencies]
+# Tests, examples and benches draw random inputs whether or not the `rand`
+# feature is on.
+rand = "0.8"
+rand_distr = "0.4"
 log = "0.4.28"
 # The adskalman comparison benchmark builds its matrices with nalgebra.
 nalgebra = { version = "0.34.1", default-features = false, features = ["libm"] }
@@ -113,3 +121,13 @@ required-features = ["parallel"]
 path = "examples/if_sensor_network.rs"
 name = "if_sensor_network"
 required-features = ["std"]
+
+[[example]]
+path = "examples/enkf_weather_model.rs"
+name = "enkf_weather_model"
+required-features = ["rand"]
+
+[[example]]
+path = "examples/particle_filter_robot.rs"
+name = "particle_filter_robot"
+required-features = ["rand"]

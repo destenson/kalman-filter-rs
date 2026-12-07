@@ -113,6 +113,7 @@ fn test_cubature_kalman_filter_builder() {
     assert_eq!(ckf.covariance()[3], 1.0, "P[1,1] should be 1.0");
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_ensemble_kalman_filter_builder() {
     let system = TestSystem;
@@ -210,6 +211,7 @@ fn test_information_filter_builder_from_state_covariance() {
     assert!(diff1.abs() < 1e-10f64);
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_particle_filter_builder() {
     let pf = ParticleFilterBuilder::new(2, 100)

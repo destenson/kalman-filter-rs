@@ -1,6 +1,8 @@
 //! Particle and ensemble filters built with a seed give the same results on
 //! every run, in their serial and `_par` methods alike.
 
+#![cfg(feature = "rand")]
+
 use kalman_filters::{
     EnsembleKalmanFilter, EnsembleKalmanFilterBuilder, NonlinearSystem, ParticleFilter,
     ParticleFilterBuilder, ResamplingStrategy,

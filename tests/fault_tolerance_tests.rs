@@ -10,6 +10,7 @@ use kalman_filters::information::{
     consensus::{AverageConsensus, ConsensusAlgorithm},
     DistributedInformationFilter, InformationState,
 };
+#[cfg(feature = "rand")]
 use kalman_filters::{EnsembleKalmanFilterBuilder, NonlinearSystem, ParticleFilterBuilder};
 use std::collections::HashMap;
 
@@ -324,6 +325,7 @@ fn test_distributed_if_network_partition() {
 // PARTICLE FILTER DEGENERACY TESTS
 // =============================================================================
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_particle_filter_degeneracy_recovery() {
     // Test that PF recovers from particle degeneracy
@@ -371,6 +373,7 @@ fn test_particle_filter_degeneracy_recovery() {
     );
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_particle_filter_sample_impoverishment() {
     // Test particle diversity after multiple resample cycles
@@ -422,7 +425,9 @@ fn test_particle_filter_sample_impoverishment() {
 // ENSEMBLE FILTER COLLAPSE TESTS
 // =============================================================================
 
+#[cfg(feature = "rand")]
 struct SimpleSystem;
+#[cfg(feature = "rand")]
 impl NonlinearSystem<f64> for SimpleSystem {
     fn state_transition(&self, state: &[f64], _: Option<&[f64]>, _: f64) -> Vec<f64> {
         state.to_vec()
@@ -444,6 +449,7 @@ impl NonlinearSystem<f64> for SimpleSystem {
     }
 }
 
+#[cfg(feature = "rand")]
 #[test]
 fn test_enkf_prevents_ensemble_collapse() {
     // Test that inflation prevents ensemble collapse

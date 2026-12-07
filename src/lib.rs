@@ -12,8 +12,8 @@
 //! - Extended Kalman filter ([`ExtendedKalmanFilter`])
 //! - Unscented Kalman filter ([`UnscentedKalmanFilter`])
 //! - Cubature Kalman filter ([`CubatureKalmanFilter`])
-//! - Ensemble Kalman filter ([`EnsembleKalmanFilter`])
-//! - Particle filter ([`ParticleFilter`])
+//! - Ensemble Kalman filter ([`EnsembleKalmanFilter`]), with the `rand` feature
+//! - Particle filter ([`ParticleFilter`]), with the `rand` feature
 //! - Dynamic dimension support without external dependencies
 //! - Support for both f32 and f64 precision
 //! - Builder pattern for easy initialization
@@ -47,7 +47,8 @@
 #![allow(clippy::needless_range_loop)]
 // no_std builds are opt-in: the crate drops `std` only when the `libm`
 // feature is on and `std` is off, so `default-features = false` builds
-// without `libm` keep every filter, as before.
+// without `libm` keep every filter except the particle and ensemble filters,
+// which need the `rand` feature.
 #![cfg_attr(all(feature = "libm", not(feature = "std")), no_std)]
 #![allow(unused, non_snake_case)] // DO NOT CHANGE
 
@@ -69,7 +70,7 @@ mod macros;
 
 pub mod builder;
 pub mod builders;
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub mod ensemble;
 /// Error types and result definitions for the Kalman filter library
 pub mod error;
@@ -88,9 +89,9 @@ pub mod metrics;
 #[cfg(feature = "opencv")]
 pub mod opencv;
 
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub mod particle;
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub mod rng;
 pub mod scented;
 pub mod types;
@@ -104,18 +105,18 @@ pub use builders::{
     CubatureKalmanFilterBuilder, ExtendedKalmanFilterBuilder, InformationFilterBuilder,
     UnscentedKalmanFilterBuilder,
 };
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub use builders::{EnsembleKalmanFilterBuilder, ParticleFilterBuilder};
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub use ensemble::{EnsembleKalmanFilter, EnsembleStatistics};
 pub use error::KalmanError;
 pub use extended::ExtendedKalmanFilter;
 
 pub use filter::KalmanFilter;
 pub use information::filter::InformationFilter;
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub use particle::{Particle, ParticleFilter, ResamplingStrategy};
-#[cfg(not(all(feature = "libm", not(feature = "std"))))]
+#[cfg(all(feature = "rand", not(all(feature = "libm", not(feature = "std")))))]
 pub use rng::FilterRng;
 pub use scented::CubatureKalmanFilter;
 pub use types::{JacobianStrategy, KalmanResult, KalmanScalar, NonlinearSystem, UpdateOptions};
