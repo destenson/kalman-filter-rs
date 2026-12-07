@@ -257,8 +257,9 @@ where
     /// Predict step: propagate state and covariance using cubature points
     pub fn predict(&mut self) -> KalmanResult<()> {
         self.predict_with(|f, points, n, num| {
-            transform_points(points, n, num, n, |point| {
-                f.system.state_transition(point, f.control.as_deref(), f.dt)
+            transform_points(points, n, num, n, |point, out| {
+                f.system
+                    .state_transition_into(point, f.control.as_deref(), f.dt, out)
             })
         })
     }
@@ -292,8 +293,9 @@ where
         T: Send + Sync,
     {
         self.predict_with(|f, points, n, num| {
-            crate::kernels::transform_points_par(points, n, num, n, |point| {
-                f.system.state_transition(point, f.control.as_deref(), f.dt)
+            crate::kernels::transform_points_par(points, n, num, n, |point, out| {
+                f.system
+                    .state_transition_into(point, f.control.as_deref(), f.dt, out)
             })
         })
     }
@@ -350,7 +352,9 @@ where
     /// Update step: incorporate measurement using cubature points
     pub fn update(&mut self, measurement: &[T]) -> KalmanResult<()> {
         self.update_with(measurement, |f, points, n, num, m| {
-            transform_points(points, n, num, m, |point| f.system.measurement(point))
+            transform_points(points, n, num, m, |point, out| {
+                f.system.measurement_into(point, out)
+            })
         })
     }
 
@@ -383,8 +387,8 @@ where
         T: Send + Sync,
     {
         self.update_with(measurement, |f, points, n, num, m| {
-            crate::kernels::transform_points_par(points, n, num, m, |point| {
-                f.system.measurement(point)
+            crate::kernels::transform_points_par(points, n, num, m, |point, out| {
+                f.system.measurement_into(point, out)
             })
         })
     }

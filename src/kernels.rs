@@ -670,6 +670,7 @@ pub(crate) struct Workspace<T> {
     scratch: Vec<T>,
     x: Vec<T>,
     p: Vec<T>,
+    jacobian: Vec<T>,
 }
 
 impl<T> Default for Workspace<T> {
@@ -678,6 +679,7 @@ impl<T> Default for Workspace<T> {
             scratch: Vec::new(),
             x: Vec::new(),
             p: Vec::new(),
+            jacobian: Vec::new(),
         }
     }
 }
@@ -757,6 +759,20 @@ impl<T: KalmanScalar> Workspace<T> {
         core::mem::swap(p, &mut self.p);
     }
 
+    /// A buffer of `len` entries for a model Jacobian, owned by the caller
+    /// until it hands it back with [`put_jacobian`](Self::put_jacobian).
+    pub(crate) fn take_jacobian(&mut self, len: usize) -> Vec<T> {
+        let mut j = core::mem::take(&mut self.jacobian);
+        j.resize(len, T::zero());
+        j
+    }
+
+    /// Keep the buffer from [`take_jacobian`](Self::take_jacobian) for the
+    /// next call.
+    pub(crate) fn put_jacobian(&mut self, j: Vec<T>) {
+        self.jacobian = j;
+    }
+
     /// [`commit`](Self::commit) for the covariance alone.
     pub(crate) fn commit_covariance(&mut self, p: &mut Vec<T>) {
         core::mem::swap(p, &mut self.p);
@@ -802,15 +818,16 @@ pub(crate) fn transform_points<T: KalmanScalar>(
     n: usize,
     num: usize,
     dim: usize,
-    mut f: impl FnMut(&[T]) -> Vec<T>,
+    mut f: impl FnMut(&[T], &mut [T]),
 ) -> Vec<T> {
     let mut out = vec![T::zero(); dim * num];
     let mut point = vec![T::zero(); n];
+    let mut mapped = vec![T::zero(); dim];
     for i in 0..num {
         for j in 0..n {
             point[j] = points[j * num + i];
         }
-        let mapped = f(&point);
+        f(&point, &mut mapped);
         for j in 0..dim {
             out[j * num + i] = mapped[j];
         }
@@ -826,7 +843,7 @@ pub(crate) fn transform_points_par<T: KalmanScalar + Send + Sync>(
     n: usize,
     num: usize,
     dim: usize,
-    f: impl Fn(&[T]) -> Vec<T> + Sync,
+    f: impl Fn(&[T], &mut [T]) + Sync,
 ) -> Vec<T> {
     use rayon::prelude::*;
     let mapped: Vec<Vec<T>> = (0..num)
@@ -837,7 +854,9 @@ pub(crate) fn transform_points_par<T: KalmanScalar + Send + Sync>(
                 for j in 0..n {
                     point[j] = points[j * num + i];
                 }
-                f(point)
+                let mut mapped = vec![T::zero(); dim];
+                f(point, &mut mapped);
+                mapped
             },
         )
         .collect();

@@ -138,11 +138,47 @@ pub trait NonlinearSystem<T: KalmanScalar> {
     /// Measurement Jacobian: H = ∂h/∂x
     fn measurement_jacobian(&self, state: &[T]) -> Vec<T>;
 
+    /// [`state_transition`](Self::state_transition) written into `out`
+    /// (length `state_dim()`). The filters call this one, with buffers they
+    /// keep between steps. The default calls `state_transition` and copies
+    /// its result; implement it to skip that allocation.
+    fn state_transition_into(&self, state: &[T], control: Option<&[T]>, dt: T, out: &mut [T]) {
+        copy_into(out, &self.state_transition(state, control, dt));
+    }
+
+    /// [`measurement`](Self::measurement) written into `out` (length
+    /// `measurement_dim()`). The default calls `measurement` and copies.
+    fn measurement_into(&self, state: &[T], out: &mut [T]) {
+        copy_into(out, &self.measurement(state));
+    }
+
+    /// [`state_jacobian`](Self::state_jacobian) written into `out` (row-major,
+    /// `state_dim() x state_dim()`). The default calls `state_jacobian` and
+    /// copies.
+    fn state_jacobian_into(&self, state: &[T], control: Option<&[T]>, dt: T, out: &mut [T]) {
+        copy_into(out, &self.state_jacobian(state, control, dt));
+    }
+
+    /// [`measurement_jacobian`](Self::measurement_jacobian) written into
+    /// `out` (row-major, `measurement_dim() x state_dim()`). The default calls
+    /// `measurement_jacobian` and copies.
+    fn measurement_jacobian_into(&self, state: &[T], out: &mut [T]) {
+        copy_into(out, &self.measurement_jacobian(state));
+    }
+
     /// Get state dimension
     fn state_dim(&self) -> usize;
 
     /// Get measurement dimension
     fn measurement_dim(&self) -> usize;
+}
+
+/// Copy `src` into `out` entry by entry, as far as the shorter of the two
+/// goes, so a model that returns the wrong length cannot make a step panic.
+fn copy_into<T: Copy>(out: &mut [T], src: &[T]) {
+    for (o, &v) in out.iter_mut().zip(src) {
+        *o = v;
+    }
 }
 
 /// Strategy for computing Jacobian matrices

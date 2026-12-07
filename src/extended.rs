@@ -237,18 +237,10 @@ where
         #[cfg(feature = "prometheus-metrics")]
         let _timer = crate::metrics::MetricsTimer::start();
 
-        // Propagate state through nonlinear function
-        let new_x = self
-            .system
-            .state_transition(&self.x, self.control.as_deref(), self.dt);
-
-        // Get state transition Jacobian at current state
-        let F = match self.jacobian_strategy {
-            JacobianStrategy::Analytical => {
-                trace!("EKF: Using analytical Jacobian");
-                self.system
-                    .state_jacobian(&self.x, self.control.as_deref(), self.dt)
-            }
+        // State transition Jacobian at the current state, into a buffer kept
+        // between steps.
+        let mut F = self.workspace.take_jacobian(n * n);
+        match self.jacobian_strategy {
             JacobianStrategy::Numerical { step_size } => {
                 trace!(
                     "EKF: Computing numerical Jacobian with step_size={:.6}",
@@ -258,28 +250,40 @@ where
                 let _jacobian_timer = crate::metrics::MetricsTimer::start();
 
                 let jacobian = self.compute_numerical_jacobian_state(step_size);
+                F.copy_from_slice(&jacobian);
 
                 #[cfg(feature = "prometheus-metrics")]
                 _jacobian_timer.finish_jacobian("ekf");
-
-                jacobian
             }
-            _ => self
-                .system
-                .state_jacobian(&self.x, self.control.as_deref(), self.dt),
-        };
+            _ => {
+                trace!("EKF: Using analytical Jacobian");
+                self.system
+                    .state_jacobian_into(&self.x, self.control.as_deref(), self.dt, &mut F);
+            }
+        }
 
         if log_enabled!(Trace) {
             trace!("EKF state Jacobian: {}", format_matrix(&F, n, n, "F"));
         }
 
-        // P = F * P * F^T + Q, exactly symmetric (shared with the linear filter)
-        let (fp, _, new_p) = self.workspace.predict_buffers(n);
+        // x = f(x), and P = F * P * F^T + Q, exactly symmetric (shared with
+        // the linear filter).
+        let (fp, new_x, new_p) = self.workspace.predict_buffers(n);
+        self.system
+            .state_transition_into(&self.x, self.control.as_deref(), self.dt, new_x);
         propagate_covariance(&F, &self.P, &self.Q, n, fp, new_p);
 
         // Never commit a non-finite estimate. `predict` cannot return an
         // error in 1.x, so the step is skipped and an error is logged.
-        if STRICT && (!all_finite(&new_x) || !all_finite(new_p)) {
+        let finite = !STRICT || (all_finite(new_x) && all_finite(new_p));
+
+        #[cfg(feature = "prometheus-metrics")]
+        let trace_val = (0..n)
+            .map(|i| new_p[i * n + i])
+            .fold(T::zero(), |a, b| a + b);
+
+        self.workspace.put_jacobian(F);
+        if !finite {
             error!(
                 "EKF predict produced a non-finite state or covariance; the step was not applied"
             );
@@ -287,14 +291,7 @@ where
             crate::metrics::record_error("ekf", "divergence");
             return;
         }
-
-        #[cfg(feature = "prometheus-metrics")]
-        let trace_val = (0..n)
-            .map(|i| new_p[i * n + i])
-            .fold(T::zero(), |a, b| a + b);
-
-        self.x = new_x;
-        self.workspace.commit_covariance(&mut self.P);
+        self.workspace.commit(&mut self.x, &mut self.P);
 
         debug!(
             "EKF predict complete: state_norm={:.6}",
@@ -349,17 +346,15 @@ where
             ));
         }
 
-        // Predicted measurement from nonlinear function
-        let h_x = self.system.measurement(&self.x);
-
-        // Get measurement Jacobian at predicted state
-        let H = match self.jacobian_strategy {
-            JacobianStrategy::Analytical => self.system.measurement_jacobian(&self.x),
+        // Measurement Jacobian at the predicted state, into a buffer kept
+        // between steps.
+        let mut H = self.workspace.take_jacobian(m * n);
+        match self.jacobian_strategy {
             JacobianStrategy::Numerical { step_size } => {
-                self.compute_numerical_jacobian_measurement(step_size)
+                H.copy_from_slice(&self.compute_numerical_jacobian_measurement(step_size));
             }
-            _ => self.system.measurement_jacobian(&self.x),
-        };
+            _ => self.system.measurement_jacobian_into(&self.x, &mut H),
+        }
 
         // Innovation: y = z - h(x)
         let UpdateBuffers {
@@ -368,18 +363,20 @@ where
             new_x,
             new_p,
         } = self.workspace.update_buffers(n, m);
+        self.system.measurement_into(&self.x, y);
         for i in 0..m {
-            y[i] = measurement[i] - h_x[i];
+            y[i] = measurement[i] - y[i];
         }
 
         debug!("EKF innovation: {}", format_innovation(y));
 
         // Kalman gain, state and Joseph-form covariance update, shared with
         // the linear filter.
-        linear_update(
+        let result = linear_update(
             &self.x, &self.P, &H, &self.R, y, n, m, scratch, new_x, new_p, options,
-        )
-        .map_err(|f| f.into_error())?;
+        );
+        self.workspace.put_jacobian(H);
+        result.map_err(|f| f.into_error())?;
         self.workspace.commit(&mut self.x, &mut self.P);
 
         debug!("EKF update complete: state_norm={:.6}", state_norm(&self.x));
