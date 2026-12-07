@@ -9,9 +9,9 @@ env:
   CARGO_TERM_COLOR: always
   # Every std-side feature except `opencv`, which needs a system OpenCV
   # install and is not built in CI.
-  STD_FEATURES: "parallel chacha tracing-subscriber prometheus-metrics nalgebra serde adskalman log stable-update"
+  STD_FEATURES: "parallel chacha tracing-subscriber prometheus-metrics nalgebra serde adskalman log stable-update strict small-dims"
   # Every feature that works without `std` (on top of `libm`).
-  NO_STD_FEATURES: "alloc log serde nalgebra adskalman stable-update"
+  NO_STD_FEATURES: "alloc log serde nalgebra adskalman stable-update strict small-dims"
 
 jobs:
   # Build and test with default features, without any features, and the
@@ -150,19 +150,33 @@ jobs:
     - name: Check formatting
       run: cargo fmt --all --check
 
-  # Any clippy warning fails the build.
+  # Any clippy warning fails the build, on stable and on the declared
+  # rust-version.
   clippy:
+    name: clippy (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain: [ "stable", "1.87" ]
+    env:
+      RUSTUP_TOOLCHAIN: ${{ matrix.toolchain }}
     steps:
     - uses: actions/checkout@v4
     - name: Install toolchain
-      run: rustup toolchain install stable --profile minimal --component clippy --target thumbv7em-none-eabihf
+      run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component clippy --target thumbv7em-none-eabihf
     - name: Clippy with default features
       run: cargo clippy --all-targets -- -D warnings
     - name: Clippy with every std-side feature
       run: cargo clippy --all-targets --features "$STD_FEATURES" -- -D warnings
     - name: Clippy no_std with every no_std feature
       run: cargo clippy --lib --no-default-features --features "libm $NO_STD_FEATURES" --target thumbv7em-none-eabihf -- -D warnings
+    # Without `log` the logging macros expand to nothing, which changes what
+    # clippy sees in code that only feeds a log line.
+    - name: Clippy with std and without log
+      run: cargo clippy --all-targets --no-default-features --features std -- -D warnings
+    - name: Clippy no_std without log
+      run: cargo clippy --lib --no-default-features --features "libm ${NO_STD_FEATURES/log/}" --target thumbv7em-none-eabihf -- -D warnings
 
   # Build the API docs with default features, with every std-side feature,
   # and for no_std with every no_std feature. Any rustdoc warning (such as a
@@ -187,8 +201,9 @@ jobs:
       run: cargo doc --verbose --no-deps --no-default-features --features "libm $NO_STD_FEATURES" --target thumbv7em-none-eabihf
 
   # On pushes to master and dev-main (merges included), test every
-  # combination of the std-side features, split into four jobs by whether
-  # `parallel` and `nalgebra` are on.
+  # combination of the std-side features, split into jobs by whether
+  # `parallel` and `nalgebra` are on, and once more with each of `strict` and
+  # `small-dims`, which change the filter kernels.
   std-feature-powerset:
     name: every std feature combination (${{ matrix.base }})
     if: github.event_name == 'push'
@@ -196,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        base: [ "std", "std,parallel", "std,nalgebra", "std,parallel,nalgebra" ]
+        base: [ "std", "std,parallel", "std,nalgebra", "std,parallel,nalgebra", "std,strict", "std,small-dims" ]
     steps:
     - uses: actions/checkout@v4
     - name: Install toolchain
